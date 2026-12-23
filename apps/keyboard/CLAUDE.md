@@ -18,7 +18,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 - Each release: raise `versionCode` and `versionName` in `app/build.gradle.kts`, `WHATS_NEW` in `HelpData.kt`, and `docs/status.md`.
 
 ## Build and test
-Needs JDK 17 or later and the Android SDK (`ANDROID_HOME`).
+Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
 ./gradlew testDebugUnitTest       # 413 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
