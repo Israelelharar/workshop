@@ -265,6 +265,27 @@ class SettingsBehaviorTest {
         }
     }
 
+    @Test fun theToolbarIsArrangedWithItsArrows() {
+        val a = open("bar")
+        fun btn(d: String) = views(a.screen.view).first { it.contentDescription?.toString() == d }
+        btn("אימוג'י: להזיז למטה").performClick(); idle()
+        assertEquals(listOf("clipboard", "emoji", "mic"), Toolbar.shown(prefs.toolbar).take(3))
+        assertFalse("the first can't go up", btn("לוח הדבקה: להזיז למעלה").isEnabled)
+        btn("ערכת נושא").performClick(); idle(); assertEquals(listOf("palette"), Toolbar.hidden(prefs.toolbar))
+        btn("כלים ובינה מלאכותית, תמיד מוצג").performClick(); idle(); assertFalse("ai" in Toolbar.hidden(prefs.toolbar))
+        btn("ערכת נושא").performClick(); idle(); assertEquals("palette", Toolbar.shown(prefs.toolbar).last())
+        views(a.screen.view).filterIsInstance<TextView>().first { it.text.toString() == "חזרה לסדר הרגיל" }.performClick(); idle(); assertEquals("", prefs.toolbar)
+    }
+
+    @Test fun largeAndClearIsOneTap() {
+        val a = open("access")
+        (a.row("easy") as SwitchRow).performClick(); idle(); assertTrue(prefs.easy && prefs.contrast)
+        assertTrue("the other rows show it", (a.row("contrast") as SwitchRow).checked && (a.row("bold") as SwitchRow).checked)
+        (a.row("easy") as SwitchRow).performClick(); idle(); assertFalse(prefs.contrast)
+        for ((k, get) in listOf<Pair<String, () -> Boolean>>("contrast" to { prefs.contrast }, "bold" to { prefs.boldLabels }, "big_strip" to { prefs.bigStrip })) { a.row(k).performClick(); assertTrue(k, get()) }
+        assertEquals("access", SettingsIndex.search("נגישות").first().cat.id)
+    }
+
     @Test fun everyChoiceSavesItsSetting() {
         val a = open()
         fun check(key: String, option: String, get: () -> Any, want: Any) { a.goTo(SettingsIndex.ALL.first { it.key == key }); idle(); a.pick(key, option); assertEquals(key, want, get()) }

@@ -3,7 +3,7 @@
 A personal Android keyboard. Read this before working on it, and keep the decisions log.
 
 ## Basics
-- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 4.3.0 (versionCode 31)
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 4.4.0 (versionCode 32)
 - **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
 - **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
 
@@ -20,7 +20,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 ## Build and test
 Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
-./gradlew testDebugUnitTest       # 428 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
+./gradlew testDebugUnitTest       # 443 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
 ```
 In the cloud: workflow `keyboard-apk` (tests and APK).
@@ -40,7 +40,11 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 | How the word lists were made | `scripts/dict` |
 
 ## Decisions
+- 2026-12-23: every version whose checks pass in GitHub Actions goes to the `main` branch without asking. Decided by the user. The APK itself is always sent to them in the chat.
 - 2026-12-23: moved here as a clean copy, without the earlier git history. The checks and decisions of every version are in `docs/status.md`.
 - 2026-12-23 (4.3.0): the microphone starts with one tap, without an explanation screen. If the phone can't recognize the language, the phone's regular (online) speech service takes over, with a short one-time note. Decided by the user.
 - 2026-12-23 (4.3.0): "ask AI" also sends the text in the field and the messages sent since the field was opened. They are kept in memory only, and the answer says what was sent.
 - 2026-12-23 (4.3.0): copied text goes to the AI only after the user sees it and agrees, and anything that looks like a key is never sent (`Secrets`, checked again in `AiClient.run`). Keep both checks.
+- 2026-12-23 (4.4.0): the toolbar is arranged by the user (`Toolbar`). The tools button can't be hidden: every hidden button is in its panel.
+- 2026-12-23 (4.4.0): dictation goes on after each sentence until silence, "stop" or typing. It can be turned off in the settings.
+- 2026-12-23 (4.4.0): "large and clear" (`Prefs.easy`) remembers what it changed and puts it back. High contrast is a layer over any theme (`Themes.strong`), not a theme of its own.

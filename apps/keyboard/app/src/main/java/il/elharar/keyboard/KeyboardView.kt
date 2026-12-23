@@ -564,7 +564,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     private var letterX = 0f
     private fun fitLetter(hint: String?, size: Float, r: RectF, pill: Boolean, cx: Float, y: Float): Float {
         textPaint.getTextBounds(one, 0, 1, ink)
-        val wide = ink.width() / (r.width() - 5 * dp)
+        val wide = ink.width() / (r.width() - (if (labelSize > 1.2f) 8 else 5) * dp)
         if (wide > 1f) { textPaint.textSize /= wide; textPaint.getTextBounds(one, 0, 1, ink) }
         val low = r.bottom - 2.4f * dp; var high = r.top + 2.4f * dp
         if (hint != null) {

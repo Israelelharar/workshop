@@ -145,6 +145,20 @@ object Themes {
         return t.copy(accent = accent, accentLabel = ink, accent2 = accentPartner(accent, ink))
     }
 
+    /** [t] in black and white with bordered keys, for whoever finds the usual colors hard to see. Its letters (Rashi, STaM) and accent stay. */
+    fun strong(t: KbTheme): KbTheme {
+        val black = 0xFF000000.toInt(); val white = 0xFFFFFFFF.toInt()
+        val ink = if (t.light) black else white; val paper = if (t.light) white else black
+        val soft = Tint.mix(ink, paper, 0.15f)
+        val accent = Tint.readable(Tint.solid(t.accent), paper, 4.5f)
+        return t.copy(bgTop = if (t.light) 0xFFE4E4E4.toInt() else black, bgBottom = if (t.light) 0xFFE4E4E4.toInt() else black,
+            key = if (t.light) white else 0xFF141414.toInt(), keyPressed = if (t.light) 0xFFFFD84D.toInt() else 0xFF6B5200.toInt(),
+            fnKey = if (t.light) 0xFFCFCFCF.toInt() else 0xFF2E2E2E.toInt(), label = ink, fnLabel = ink, hint = soft,
+            accent = accent, accentLabel = if (Tint.contrast(white, accent) >= Tint.contrast(black, accent)) white else black, accent2 = accent,
+            keyShadow = if (t.light) 0xFF5A5A5A.toInt() else black, keyStroke = if (t.light) 0xFF5A5A5A.toInt() else 0xFF9A9A9A.toInt(),
+            stripText = ink, chipBg = if (t.light) white else 0xFF141414.toInt(), art = null)
+    }
+
     /** A neighboring hue for the end of the accent gradient, on which [ink] is still readable. */
     private fun accentPartner(accent: Int, ink: Int): Int {
         val far = Tint.shift(accent, if (Tint.lum(accent) > 0.35f) 22f else -18f, 1f, if (Tint.lum(ink) > 0.5f) 0.94f else 1.08f)
@@ -218,6 +232,15 @@ object Themes {
 
     /** The letters on the keys: the user's [KeyFonts] choice, or Heebo a bit firmer (500) than the UI text. */
     fun keyFont(context: Context, id: String = Prefs(context).keyFont): Typeface {
+        if (!Prefs(context).boldLabels) return lightKeyFont(context, id)
+        return boldKeys.getOrPut(id) {
+            if (id.isEmpty() || KeyFonts.ALL.none { it.id == id && it.asset != null }) Draw.weight(context, 800)
+            else Typeface.create(lightKeyFont(context, id), Typeface.BOLD)
+        }
+    }
+    private val boldKeys = java.util.concurrent.ConcurrentHashMap<String, Typeface>()
+
+    private fun lightKeyFont(context: Context, id: String): Typeface {
         val asset = if (id.isEmpty()) null else KeyFonts.ALL.firstOrNull { it.id == id }?.asset
         if (asset != null) load(context, asset, null)?.let { return it }
         heeboKeys?.let { return it }

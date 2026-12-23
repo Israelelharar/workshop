@@ -103,6 +103,13 @@ object Icons {
             }
             "hide" -> { path.moveTo(5f, 9f); path.lineTo(12f, 16f); path.lineTo(19f, 9f); c.drawPath(path, p) }
             "up" -> { path.moveTo(5f, 15f); path.lineTo(12f, 8f); path.lineTo(19f, 15f); c.drawPath(path, p) }
+            "access" -> { // a person with open arms
+                c.drawCircle(12f, 4.6f, 1.9f, p)
+                path.moveTo(4.5f, 9f); path.lineTo(9.8f, 10.2f); path.lineTo(9.8f, 14f); path.lineTo(7.6f, 21f)
+                path.moveTo(19.5f, 9f); path.lineTo(14.2f, 10.2f); path.lineTo(14.2f, 14f); path.lineTo(16.4f, 21f)
+                path.moveTo(9.8f, 10.2f); path.lineTo(14.2f, 10.2f); path.moveTo(9.8f, 14f); path.lineTo(14.2f, 14f)
+                c.drawPath(path, p)
+            }
             "palette" -> {
                 path.moveTo(12f, 3f); path.cubicTo(5f, 3f, 2.5f, 9f, 3.5f, 13.5f); path.cubicTo(4.5f, 18f, 9f, 21f, 12f, 21f)
                 path.cubicTo(14f, 21f, 14f, 18.5f, 13f, 17.5f); path.cubicTo(12f, 16f, 13f, 14.5f, 15f, 14.5f)

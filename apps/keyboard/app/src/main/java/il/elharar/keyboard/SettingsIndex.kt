@@ -5,6 +5,8 @@ enum class Cat(val id: String, val title: String, val icon: String, val color: I
     LOOK("look", "מראה", "palette", 0xFF7657E8.toInt()),
     TYPING("typing", "הקלדה", "keyboard", 0xFF2F6BFF.toInt()),
     WORDS("words", "תיקון והצעות", "spell", 0xFF0D8F82.toInt()),
+    BAR("bar", "סרגל הכלים", "grid", 0xFF4E5BD0.toInt()),
+    ACCESS("access", "נגישות", "access", 0xFF00838F.toInt()),
     FEEL("feel", "קול ורטט", "sound", 0xFFE2602A.toInt()),
     CLIP("clip", "העתקה וצילומי מסך", "clipboard", 0xFFB96E00.toInt()),
     AI("ai", "בינה מלאכותית ותרגום", "ai", 0xFFB63CC4.toInt()),
@@ -60,11 +62,21 @@ object SettingsIndex {
         Entry(Cat.WORDS, "dict", "מילון מובנה", "מילים dictionary עברית אנגלית"),
         Entry(Cat.WORDS, "incognito", "מצב פרטי", "פרטיות סודי incognito לא לשמור גלישה"),
 
+        Entry(Cat.BAR, "toolbar", "הכפתורים והסדר שלהם", "סרגל כלים אייקונים להסתיר לסדר כפתור toolbar אימוג'י לוח"),
+        Entry(Cat.BAR, "mic_strip", "מיקרופון ליד ההצעות", "הקלטה דיבור הכתבה mic"),
+
+        Entry(Cat.ACCESS, "easy", "מצב גדול וברור", "נגישות ראייה מבוגרים קשה לראות גדול ענק accessibility"),
+        Entry(Cat.ACCESS, "contrast", "ניגודיות גבוהה", "שחור לבן קונטרסט contrast ראייה"),
+        Entry(Cat.ACCESS, "bold", "אותיות מודגשות", "עבה בולט bold ראייה"),
+        Entry(Cat.ACCESS, "big_strip", "הצעות וכלים גדולים", "סרגל גדול מילים גדולות פס הצעות ראייה"),
+
         Entry(Cat.FEEL, "vibrate", "רטט בהקשה", "ויברציה רטט haptic vibrate"),
         Entry(Cat.FEEL, "vibrate_level", "עוצמת הרטט", "חזק חלש ויברציה"),
         Entry(Cat.FEEL, "sound", "צליל בהקשה", "קול קליק sound רעש תקתוק"),
         Entry(Cat.FEEL, "volume", "עוצמת הצליל", "ווליום volume חזק חלש קול"),
         Entry(Cat.FEEL, "voice", "הקלדה קולית", "מיקרופון הכתבה דיבור voice mic הרשאה להקליט"),
+
+        Entry(Cat.FEEL, "voice_long", "להמשיך להקשיב בין משפטים", "הקלטה ארוכה רצופה מיקרופון נעצר דיבור"),
 
         Entry(Cat.CLIP, "clip_history", "היסטוריית העתקות", "הדבקה לוח clipboard העתק הדבק"),
         Entry(Cat.CLIP, "clip_shots", "צילומי מסך להדבקה", "תמונות screenshot צילום גלריה הרשאה"),

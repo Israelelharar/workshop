@@ -331,6 +331,8 @@ class HomeScreen(a: SettingsActivity) : Screen(a, null) {
         Cat.TYPING -> listOfNotNull("החלקה".takeIf { prefs.glide }, "שורת מספרים".takeIf { prefs.numberRow }).joinToString(", ").ifEmpty { "פריסה ומקשים" }
         Cat.WORDS -> if (prefs.incognito) "מצב פרטי דולק" else listOfNotNull("הצעות".takeIf { prefs.suggestions }, "תיקון".takeIf { prefs.autocorrect }).joinToString(" ו").ifEmpty { "כבוי" }
         Cat.FEEL -> when { prefs.vibrate && prefs.sound -> "רטט וצליל"; prefs.vibrate -> "רטט " + FeelScreen.LEVELS.first { it.first == prefs.vibrateLevel.coerceIn(1, 3) }.second; prefs.sound -> "צליל"; else -> "שקט" }
+        Cat.BAR -> Toolbar.hidden(prefs.toolbar).size.let { if (it == 0) "כל הכפתורים מוצגים" else if (it == 1) "כפתור אחד מוסתר" else "$it כפתורים מוסתרים" }
+        Cat.ACCESS -> if (prefs.easy) "גדול וברור" else listOfNotNull("ניגודיות".takeIf { prefs.contrast }, "מודגש".takeIf { prefs.boldLabels }).joinToString(", ").ifEmpty { "גודל, צבעים ולחיצה" }
         Cat.CLIP -> if (prefs.clipboardHistory) "ההיסטוריה דולקת" else "ההיסטוריה כבויה"
         Cat.AI -> if (prefs.aiEnabled) "מחוברת" else "כבויה"
         Cat.SHORTCUTS -> prefs.shortcuts().size.let { if (it == 0) "טקסטים מוכנים" else if (it == 1) "קיצור אחד" else "$it קיצורים" }
@@ -434,7 +436,7 @@ class TypingScreen(a: SettingsActivity) : Screen(a, Cat.TYPING) {
             toggle("double_space", null, prefs.doubleSpacePeriod) { prefs.doubleSpacePeriod = it }
             toggle("auto_cap", "באנגלית", prefs.autoCap) { prefs.autoCap = it }
             toggle("aim", "לומדת לאן האצבע נוחתת בכל מקש. נשמרים מספרים בלבד, כיבוי מוחק אותם", prefs.learnAim) { prefs.learnAim = it; if (!it) TouchModels.forget(a) }
-            segment("long_press", null, listOf(250 to "קצר", 320 to "רגיל", 450 to "ארוך"), prefs.longPressMs) { prefs.longPressMs = it }
+            segment("long_press", null, LONG_PRESS, prefs.longPressMs) { prefs.longPressMs = it }
         }
         tryField()
     }
@@ -450,6 +452,97 @@ class WordsScreen(a: SettingsActivity) : Screen(a, Cat.WORDS) {
         }
         card { toggle("incognito", "בלי ללמוד מילים ובלי לשמור העתקות", prefs.incognito) { prefs.incognito = it } }
         body.addView(ui.text("הכל קורה בטלפון, בלי אינטרנט", 13.5f, ui.sub).apply { setPaddingRelative(ui.dp(4), ui.dp(12), 0, 0) })
+        tryField()
+    }
+}
+
+/** Which buttons the toolbar has, and in what order. */
+class BarScreen(a: SettingsActivity) : Screen(a, Cat.BAR) {
+    private lateinit var bar: TopBar
+
+    override fun pinned(): View {
+        bar = TopBar(ui.ctx).apply {
+            theme = a.theme().copy(art = null); animations = false; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, ui.dp(16f))
+            }
+            clipToOutline = true
+        }
+        show()
+        return android.widget.FrameLayout(ui.ctx).apply { addView(bar); setPadding(a.sidePad(), ui.dp(4), a.sidePad(), ui.dp(4)) }
+    }
+    private fun show() { bar.big = prefs.bigStrip; bar.setItems((Toolbar.shown(prefs.toolbar) + "hide").asReversed().map { BarItem(icon = it, style = BarStyle.ICON) }) }
+
+    override fun build() {
+        val shown = Toolbar.shown(prefs.toolbar)
+        fun save(l: List<String>, focus: String, say: String) {
+            prefs.toolbar = Toolbar.save(l); show(); rebuild()
+            // The row was built again somewhere else: a screen reader stays on it and hears where it is now.
+            body.findViewWithTag<View>(focus)?.let { it.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null) }
+            body.announceForAccessibility(say)
+        }
+        body.addView(ui.text("הראשון ברשימה הוא הימני ביותר בסרגל. מה שמסתירים עובר לכפתור הכלים", 13.5f, ui.sub).apply { setPaddingRelative(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(10)) })
+        val c = card {
+            for (id in shown + Toolbar.hidden(prefs.toolbar)) {
+                val i = shown.indexOf(id); val on = i >= 0; val name = Toolbar.name(id)
+                val r = ui.row().apply { minimumHeight = ui.dp(60); setPaddingRelative(ui.dp(18), ui.dp(6), ui.dp(14), ui.dp(6)); tag = id }
+                r.addView(IconView(ui.ctx, id, if (on) ui.accent else ui.sub, ui.dp(24)), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(12) })
+                r.addView(ui.text(name, 15.5f, if (on) ui.text else ui.sub, ui.medium), LinearLayout.LayoutParams(0, -2, 1f))
+                fun move(to: Int, icon: String, label: String) {
+                    val can = on && to in shown.indices
+                    r.addView(ui.iconButton(icon, "$name: $label", if (can) ui.text else ui.sub) {
+                        save(shown.toMutableList().also { it.removeAt(i); it.add(to, id) }, id, "$name, מקום ${to + 1}")
+                    }.apply { if (!can) { isEnabled = false; alpha = 0.3f } })
+                }
+                move(i - 1, "up", "להזיז למעלה"); move(i + 1, "hide", "להזיז למטה")
+                val sw = ToggleView(ui).apply { set(on, false) }
+                r.addView(android.widget.FrameLayout(ui.ctx).apply {
+                    addView(sw, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)); setPaddingRelative(ui.dp(4), 0, 0, 0)
+                    contentDescription = if (id == Toolbar.FIXED) "$name, תמיד מוצג" else name; Ui.asChoice(this, "android.widget.Switch") { sw.on }
+                    if (id == Toolbar.FIXED) alpha = 0.45f
+                    setOnClickListener {
+                        if (id == Toolbar.FIXED) a.toast("הכפתור הזה תמיד מוצג: בו נמצא כל מה שמסתירים")
+                        else save(if (on) shown - id else shown + id, id, if (on) "$name הוסתר" else "$name מוצג")
+                    }
+                }, LinearLayout.LayoutParams(-2, ui.dp(48)))
+                addView(r)
+            }
+        }
+        anchors["toolbar"] = c
+        if (prefs.toolbar.isNotEmpty()) body.addView(ui.button("חזרה לסדר הרגיל", icon = "undo") { prefs.toolbar = ""; show(); rebuild(top = true) }, top(14))
+        card { toggle("mic_strip", "מופיע כשלא באמצע מילה", prefs.micStrip) { prefs.micStrip = it } }
+        tryField()
+    }
+}
+
+/** Everything that makes the keyboard easier to see and to press, in one place. */
+class AccessScreen(a: SettingsActivity) : Screen(a, Cat.ACCESS) {
+    private lateinit var stage: PreviewStage
+    override fun pinned(): View { stage = PreviewStage(ui, a.previewScale(), 10); show(); return stage }
+    private fun show() = stage.show(prefs, a.theme(), a.photo(), false)
+    private val HEIGHTS = listOf(90 to "נמוך", 100 to "רגיל", 110 to "גבוה", 120 to "גבוה מאוד")
+
+    override fun build() {
+        card {
+            toggle("easy", "אותיות ענקיות, צבעים חדים ומקשים גבוהים בלחיצה אחת. כיבוי מחזיר את מה שהיה", prefs.easy) { prefs.easy = it; show(); rebuild() }
+        }
+        section("לראות טוב יותר", null) {
+            segment(null, null, LABEL_SIZES, prefs.labelSizePct, "גודל האותיות") { prefs.labelSizePct = it; show() }
+            toggle("bold", "חוץ מכתב רש\"י וסת\"ם", prefs.boldLabels) { prefs.boldLabels = it; show() }
+            toggle("contrast", "שחור ולבן עם מסגרת לכל מקש, בכל ערכה", prefs.contrast) { prefs.contrast = it; show() }
+            toggle("big_strip", "גם הכפתורים והלוחות שנפתחים", prefs.bigStrip) { prefs.bigStrip = it; show() }
+            toggle(null, "האות קופצת מעל האצבע", prefs.popupPreview, SettingsIndex.title("popup")) { prefs.popupPreview = it }
+            toggle(null, "כיבוי משאיר מקשים נקיים יותר", prefs.keyHints, SettingsIndex.title("hints")) { prefs.keyHints = it; show() }
+        }
+        section("ללחוץ בנוחות", null) {
+            segment(null, "מקשים גבוהים קל יותר לפגוע בהם", HEIGHTS, HEIGHTS.minByOrNull { kotlin.math.abs(it.first - prefs.heightPercent) }!!.first, SettingsIndex.title("height")) { prefs.heightPercent = it; show() }
+            segment(null, "למי שהאצבע נשארת על המקש: לבחור ארוך", LONG_PRESS, prefs.longPressMs, SettingsIndex.title("long_press")) { prefs.longPressMs = it }
+            toggle(null, null, prefs.vibrate, SettingsIndex.title("vibrate")) { prefs.vibrate = it }
+            toggle(null, null, prefs.sound, SettingsIndex.title("sound")) { prefs.sound = it }
+            toggle(null, "כיבוי עוצר את כל התנועות", prefs.animations, SettingsIndex.title("animations")) { prefs.animations = it }
+        }
+        section("קורא מסך (TalkBack)", null) { note("מניחים אצבע על המקלדת ומזיזים: כל מקש מוקרא. מרימים את האצבע כדי להקליד אותו.") }
         tryField()
     }
 }
@@ -481,6 +574,7 @@ class FeelScreen(a: SettingsActivity) : Screen(a, Cat.FEEL) {
             note(if (v.onDevice && prefs.voiceOnline.isEmpty()) "הזיהוי נעשה בטלפון כשהוא תומך בשפה. אחרת ההקלטה עוברת לשירות הדיבור של הטלפון, דרך האינטרנט."
                 else "ההקלטה עוברת לשירות הדיבור של הטלפון (בדרך כלל של Google), שעשוי להשתמש באינטרנט.")
         }
+        card { toggle("voice_long", "ההקלטה נעצרת לבד כשיש שקט, או בלחיצה על \"עצירה\"", prefs.voiceLong) { prefs.voiceLong = it } }
     }
 
     /** A taste of the chosen strength (the same effects the keyboard plays). */

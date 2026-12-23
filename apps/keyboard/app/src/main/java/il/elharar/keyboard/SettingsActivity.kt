@@ -119,6 +119,7 @@ class SettingsActivity : Activity() {
         Cat.FEEL -> FeelScreen(this); Cat.CLIP -> ClipScreen(this); Cat.AI -> AiScreen(this); Cat.SHORTCUTS -> ShortcutsScreen(this)
         Cat.BACKUP -> BackupScreen(this); Cat.HELP -> HelpScreen(this); Cat.ABOUT -> AboutScreen(this); Cat.STUDIO -> StudioScreen(this)
         Cat.CHECK -> CheckScreen(this); Cat.NEW -> NewScreen(this); Cat.SEARCH -> SearchScreen(this)
+        Cat.BAR -> BarScreen(this); Cat.ACCESS -> AccessScreen(this)
     }
 
     /** [dir]: 1 = going in, -1 = going back, 0 = no transition. */
@@ -233,9 +234,9 @@ class SettingsActivity : Activity() {
     private fun activeNight() = ui.night && prefs.nightThemeId.isNotEmpty()
     /** The theme being shown and changed: day or night, by [nightSlot]. */
     fun themeId() = if (nightSlot && prefs.nightThemeId.isNotEmpty()) prefs.nightThemeId else prefs.themeId
-    fun theme(): KbTheme = Themes.withAccent(Themes.byId(this, themeId()), prefs.accentColor)
+    fun theme(): KbTheme = Themes.withAccent(Themes.byId(this, themeId()), prefs.accentColor).let { if (prefs.contrast) Themes.strong(it) else it }
     fun pickTheme(id: String) { if (nightSlot) prefs.nightThemeId = id else prefs.themeId = id }
-    fun photo(): Bitmap? = if (prefs.bgImageOn) picture() else null
+    fun photo(): Bitmap? = if (prefs.bgImageOn && !prefs.contrast) picture() else null
     /** The saved photo, also while it is switched off. Read in the background the first time; the screen then shows it. */
     fun picture(): Bitmap? = BgImage.ready(this) { if (!isDestroyed) screen.returned() }
 

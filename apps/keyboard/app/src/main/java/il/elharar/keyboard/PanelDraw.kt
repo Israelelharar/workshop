@@ -77,7 +77,7 @@ class UiColors(val t: KbTheme) {
 object Draw {
     private var mediumFont: Typeface? = null
     private var boldFont: Typeface? = null
-    private fun weight(context: Context, w: Int): Typeface = try {
+    fun weight(context: Context, w: Int): Typeface = try {
         Typeface.Builder(context.assets, "fonts/heebo.ttf").setFontVariationSettings("'wght' $w").build()
     } catch (_: Exception) { null } ?: Themes.uiFont(context)
     fun medium(context: Context): Typeface = mediumFont ?: weight(context, 500).also { mediumFont = it }

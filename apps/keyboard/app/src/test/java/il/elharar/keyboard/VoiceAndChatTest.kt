@@ -74,7 +74,7 @@ class VoiceAndChatTest {
     private fun tapMic() { svc.openToolsForTest(); idle(); strip().first { it.icon == "mic" }.action!!.invoke(); idle() }
 
     @Test fun oneTapListensAndTheWordsAppearInTheField() {
-        speechService(); allowMic(); start(); ic.commitText("אז", 1)
+        speechService(); allowMic(); start { it.voiceLong = false }; ic.commitText("אז", 1)
         tapMic()
         assertTrue("listening after one tap", strip().any { it.label.contains("מקשיב") })
         for (p in listOf("היי", "היי מה", "היי מה קורה")) {
@@ -97,6 +97,45 @@ class VoiceAndChatTest {
         recognizer().triggerOnPartialResults(heard("שלום")); recognizer().triggerOnResults(heard("שלום")); idle()
         assertEquals("שלום", text())
         assertEquals("he", Prefs(app).voiceOnline) // known from now on, also after a restart
+    }
+
+    @Test fun theMicrophoneGoesOnUntilItIsQuiet() {
+        speechService(); allowMic(); start(); tapMic()
+        val own = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        recognizer().triggerOnPartialResults(heard("שלום")); idle(); report()
+        recognizer().triggerOnResults(heard("שלום לכולם")); idle(); report()
+        assertTrue("still listening", strip().any { it.label.contains("מקשיב") })
+        recognizer().triggerOnPartialResults(heard("מה")); idle(); report(); assertEquals("שלום לכולם מה", text())
+        recognizer().triggerOnResults(heard("מה שלומכם")); idle(); report()
+        assertEquals("שלום לכולם מה שלומכם", text())
+        recognizer().triggerOnError(SpeechRecognizer.ERROR_NO_MATCH); idle()
+        assertTrue("silence ends it", strip().none { it.label.contains("מקשיב") }); assertTrue(ShadowSpeechRecognizer.getLatestSpeechRecognizer() === own)
+        assertNull("without a complaint", org.robolectric.shadows.ShadowToast.getTextOfLatestToast()?.takeIf { it.contains("לא נקלט") })
+        svc.undoForTest(); idle(); assertEquals("one sentence at a time", "שלום לכולם", text())
+    }
+
+    @Test fun stopMeansTheSentenceUnderWayIsTheLast() {
+        speechService(); allowMic(); start(); tapMic()
+        recognizer().triggerOnResults(heard("אחת")); idle(); report()
+        strip().first { it.label.contains("עצירה") }.action!!.invoke(); idle()
+        recognizer().triggerOnResults(heard("שתיים")); idle()
+        assertEquals("אחת שתיים", text()); assertTrue(strip().none { it.label.contains("מקשיב") })
+    }
+
+    @Test fun typingStopsLongDictation() {
+        speechService(); allowMic(); start(); tapMic()
+        recognizer().triggerOnResults(heard("אחת")); idle(); report()
+        svc.onKey(key(Codes.SPACE)); idle(); report()
+        assertTrue(strip().none { it.label.contains("מקשיב") }); assertEquals("אחת ", text())
+    }
+
+    @Test fun aRecognizerThatIsBusyBetweenSentencesGetsAMoment() {
+        speechService(); allowMic(); start(); tapMic()
+        recognizer().triggerOnResults(heard("אחת")); idle(); report()
+        recognizer().triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); idle(400)
+        assertTrue(strip().any { it.label.contains("מקשיב") })
+        recognizer().triggerOnError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); idle(400)
+        assertTrue("but not forever", strip().none { it.label.contains("מקשיב") })
     }
 
     @Test fun silenceDoesNotStartAnotherRecognizer() {

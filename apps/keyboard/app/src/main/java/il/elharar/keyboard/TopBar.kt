@@ -41,6 +41,26 @@ class BarItem(
     val action: (() -> Unit)? = null,
 )
 
+/** The buttons of the toolbar: which there are, and which the user wants to see, in what order. */
+object Toolbar {
+    class Tool(val id: String, val name: String)
+    /** Ids are also the names of the icons. In the usual order. */
+    val ALL = listOf(Tool("emoji", "אימוג'י"), Tool("clipboard", "לוח הדבקה"), Tool("mic", "הקלדה קולית"), Tool("ai", "כלים ובינה מלאכותית"),
+        Tool("translate", "תרגום תוך כדי הקלדה"), Tool("cursor", "עריכת טקסט"), Tool("undo", "שחזור"), Tool("palette", "ערכת נושא"), Tool("settings", "הגדרות"))
+    /** Always there: every button that is hidden can be found in its panel. */
+    const val FIXED = "ai"
+
+    fun name(id: String) = ALL.first { it.id == id }.name
+    fun shown(raw: String): List<String> {
+        if (raw.isEmpty()) return ALL.map { it.id }
+        val l = raw.split(',').filter { id -> ALL.any { it.id == id } }.distinct()
+        return if (FIXED in l) l else l + FIXED
+    }
+    fun hidden(raw: String): List<String> = shown(raw).let { s -> ALL.map { it.id }.filter { it !in s } }
+    /** What to save for [shown] ("" for the usual order, so that it stays the usual one). */
+    fun save(shown: List<String>) = if (shown == ALL.map { it.id }) "" else shown.joinToString(",")
+}
+
 /** The strip above the keys: suggestions, the toolbar, or chips. Drawn by hand to stay fast. */
 @SuppressLint("ViewConstructor")
 class TopBar(context: Context) : View(context) {
@@ -60,6 +80,11 @@ class TopBar(context: Context) : View(context) {
     private val rects = ArrayList<RectF>()
     /** The labels as they fit their place (cut with "…" where needed). */
     private val fitted = ArrayList<String>()
+    /** Text size of each word: a long one is made a little smaller before it is cut. */
+    private val sizes = ArrayList<Float>()
+    /** Larger words, icons and strip. */
+    var big = false; set(v) { if (field != v) { field = v; layoutItems(); requestLayout(); invalidate() } }
+    private val k get() = if (big) BIG else 1f
     private var colorsMade: UiColors? = null
     private val colors: UiColors get() = colorsMade?.takeIf { it.t == theme } ?: UiColors(theme).also { colorsMade = it }
     /** New suggestions fade in, waiting dots move (the user's animations setting). */
@@ -91,8 +116,9 @@ class TopBar(context: Context) : View(context) {
 
     internal fun itemsForTest(): List<BarItem> = items
     internal fun rectsForTest(): List<RectF> = rects
+    internal fun fittedForTest(): List<String> = fitted
 
-    fun barHeight() = (44 * dp).toInt()
+    fun barHeight() = (44 * dp * k).toInt()
 
     private fun same(a: BarItem?, b: BarItem?) = a != null && b != null && a.label == b.label && a.icon == b.icon && a.style == b.style
 
@@ -122,22 +148,24 @@ class TopBar(context: Context) : View(context) {
     /** Emoji and vowel marks are drawn larger than words. */
     private fun isSign(s: String) = s.isNotEmpty() && (s[0] >= '\u2000' && s.none { it.isLetterOrDigit() } || s.length == 2 && s[1] in '\u05B0'..'\u05C2')
 
+    private fun fontAt(i: Int) { font(items[i]); sizes.getOrNull(i)?.let { if (it > 0f) text.textSize = it } }
+
     /** Sets the paint for [it]'s label. */
     private fun font(it: BarItem) {
         when (it.style) {
             BarStyle.WORD, BarStyle.BEST -> {
                 text.typeface = if (it.style == BarStyle.BEST) uiBold else ui
-                text.textSize = (if (isSign(it.label)) 21f else 16.5f) * dp
+                text.textSize = (if (isSign(it.label)) 21f else 16.5f) * dp * k
             }
-            BarStyle.FIELD -> { text.typeface = ui; text.textSize = 15f * dp }
-            else -> { text.typeface = it.font ?: medium; text.textSize = (if (it.font != null) 17f else 14f) * dp }
+            BarStyle.FIELD -> { text.typeface = ui; text.textSize = 15f * dp * k }
+            else -> { text.typeface = it.font ?: medium; text.textSize = (if (it.font != null) 17f else 14f) * dp * (if (big) 1.12f else 1f) }
         }
     }
 
     private fun contentWidth(it: BarItem): Float {
         font(it)
         return when (it.style) {
-            BarStyle.ICON -> 44 * dp
+            BarStyle.ICON -> 44 * dp * k
             BarStyle.WORD, BarStyle.BEST -> text.measureText(it.label) + 24 * dp
             BarStyle.FIELD -> 150 * dp
             // Drawing takes 4dp inset per side + 20dp text margin (+24dp with an icon); a few dp spare, or the label gets cut ("…").
@@ -146,7 +174,7 @@ class TopBar(context: Context) : View(context) {
     }
 
     private fun layoutItems() {
-        rects.clear(); fitted.clear()
+        rects.clear(); fitted.clear(); sizes.clear()
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0) return
         val fixed = items.sumOf { if (it.weight > 0) 0.0 else contentWidth(it).toDouble() }.toFloat()
@@ -166,6 +194,12 @@ class TopBar(context: Context) : View(context) {
             rects += RectF(x, 0f, x + iw, h)
             x += iw
             font(it)
+            var size = 0f
+            if (it.style == BarStyle.WORD || it.style == BarStyle.BEST) {
+                val tw = text.measureText(it.label); val room = iw - 14 * dp
+                if (tw > room && room > 0) { size = max(text.textSize * room / tw * 0.99f, min(text.textSize, 13f * dp)); text.textSize = size }
+            }
+            sizes += size
             fitted += when (it.style) {
                 BarStyle.ICON -> ""
                 BarStyle.WORD, BarStyle.BEST -> Draw.fitStart(it.label, iw - 14 * dp, text)
@@ -244,7 +278,7 @@ class TopBar(context: Context) : View(context) {
         val hw = when (it.style) {
             BarStyle.ICON -> 17 * dp
             BarStyle.BEST -> r.width() / 2 - 3 * dp
-            BarStyle.WORD -> { if (shown.isEmpty()) return; font(it); min(text.measureText(shown) / 2 + 9 * dp, r.width() / 2 - dp) }
+            BarStyle.WORD -> { if (shown.isEmpty()) return; fontAt(items.indexOf(it)); min(text.measureText(shown) / 2 + 9 * dp, r.width() / 2 - dp) }
             else -> return // chips and fields have their own background
         }
         tmpRect.set(r.centerX() - hw, 6 * dp, r.centerX() + hw, r.bottom - 6 * dp)
@@ -254,11 +288,11 @@ class TopBar(context: Context) : View(context) {
     private fun drawIcon(c: Canvas, it: BarItem, r: RectF, down: Boolean) {
         val on = it.label == "on"
         if (on || down) {
-            tmpRect.set(r.centerX() - 18 * dp, r.centerY() - 16 * dp, r.centerX() + 18 * dp, r.centerY() + 16 * dp)
+            tmpRect.set(r.centerX() - 18 * dp * k, r.centerY() - 16 * dp * k, r.centerX() + 18 * dp * k, r.centerY() + 16 * dp * k)
             surface.fill(c, tmpRect, 11 * dp, if (on) KeyboardView.withAlpha(theme.accent, if (theme.light) 0x30 else 0x42) else colors.pressed)
         }
         val color = when (it.label) { "on" -> colors.accentInk; "off" -> KeyboardView.withAlpha(theme.fnLabel, 0x60); else -> theme.fnLabel }
-        Icons.draw(c, it.icon ?: "", r.centerX(), r.centerY(), 22 * dp, color)
+        Icons.draw(c, it.icon ?: "", r.centerX(), r.centerY(), 22 * dp * k, color)
     }
 
     /** Suggestions: the best word sits in a quiet capsule; between two plain words there is a short line. */
@@ -269,7 +303,7 @@ class TopBar(context: Context) : View(context) {
             surface.fill(c, tmpRect, 12 * dp, KeyboardView.withAlpha(theme.stripText, if (theme.light) 0x14 else 0x1C))
         }
         if (down) surface.fill(c, tmpRect, 12 * dp, colors.pressed)
-        font(it)
+        fontAt(i)
         text.color = if (best) theme.stripText else KeyboardView.blend(theme.stripText, theme.bgTop, 0.2f)
         if (alpha < 1f) text.alpha = (255 * alpha).toInt()
         c.drawText(shown, r.centerX(), Draw.base(r.centerY(), text), text)
@@ -421,6 +455,7 @@ class TopBar(context: Context) : View(context) {
         /** How much of the drawn scene the strip's text and icons cover. */
         private const val VEIL = 0xB4
         private const val FADE_MS = 90f
+        private const val BIG = 1.22f
         val ICON_NAMES = mapOf(
             "grid" to "סרגל הכלים", "emoji" to "אימוג'י", "clipboard" to "לוח הדבקה", "undo" to "שחזור", "mic" to "הקלדה קולית", "ai" to "כלים ובינה מלאכותית",
             "translate" to "תרגום תוך כדי הקלדה", "cursor" to "עריכת טקסט", "palette" to "ערכת נושא", "settings" to "הגדרות", "hide" to "הסתרה",

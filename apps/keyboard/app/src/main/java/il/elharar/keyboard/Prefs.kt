@@ -16,8 +16,44 @@ class Prefs(context: Context) {
     var nightThemeId get() = s("night_theme", ""); set(v) = sp.edit().putString("night_theme", v).apply()
     /** Use the user's photo (files/keyboard_bg.jpg) as the keyboard background. */
     var bgImageOn get() = b("bg_image", false); set(v) = sp.edit().putBoolean("bg_image", v).apply()
-    /** Letter size on keys in percent (90 / 100 / 115). */
+    /** Letter size on keys in percent (90 / 100 / 115 / 130). */
     var labelSizePct get() = i("label_size", 100); set(v) = sp.edit().putInt("label_size", v).apply()
+    /** Heavier letters on the keys. */
+    var boldLabels get() = b("bold_labels", false); set(v) = sp.edit().putBoolean("bold_labels", v).apply()
+    /** Black and white with clear key borders, whatever the theme is ([Themes.strong]). */
+    var contrast get() = b("contrast", false); set(v) = sp.edit().putBoolean("contrast", v).apply()
+    /** Larger suggestions, toolbar icons and panels. */
+    var bigStrip get() = b("big_strip", false); set(v) = sp.edit().putBoolean("big_strip", v).apply()
+    /** The buttons of the toolbar in their order ([Toolbar]); "" = the usual ones. */
+    var toolbar get() = s("toolbar", ""); set(v) = sp.edit().putString("toolbar", v).apply()
+    /** A microphone beside the suggestions, whenever no word is being typed. */
+    var micStrip get() = b("mic_strip", true); set(v) = sp.edit().putBoolean("mic_strip", v).apply()
+    /** The microphone goes on listening after each sentence, until it is quiet or the user stops it. */
+    var voiceLong get() = b("voice_long", true); set(v) = sp.edit().putBoolean("voice_long", v).apply()
+
+    /**
+     * "Large and clear" in one tap. What it changed is remembered in "easy_was", and turning it off puts that back - except
+     * for what the user has changed by hand since.
+     */
+    var easy: Boolean
+        get() = sp.contains("easy_was")
+        set(on) {
+            if (on == easy) return
+            val e = sp.edit()
+            if (on) {
+                e.putString("easy_was", EASY.keys.joinToString(";") { k -> "$k=" + (sp.all[k] ?: "") })
+                for ((k, v) in EASY) if (v is Int) e.putInt(k, v) else e.putBoolean(k, v as Boolean)
+            } else {
+                for (p in s("easy_was", "").split(';')) {
+                    val k = p.substringBefore('='); val was = p.substringAfter('='); val set = EASY[k] ?: continue
+                    if (sp.all[k] != set) continue
+                    when { was.isEmpty() -> e.remove(k); set is Int -> was.toIntOrNull()?.let { e.putInt(k, it) }; else -> e.putBoolean(k, was == "true") }
+                }
+                e.remove("easy_was")
+            }
+            e.apply()
+        }
+
     /** Key shape: "soft" (default rounded), "round" (pill / circle), "square", "drop" (deep 3D key). */
     var keyShape get() = s("key_shape", "soft"); set(v) = sp.edit().putString("key_shape", v).apply()
     /** Letter font on the keys: a [KeyFonts] id ("" = Heebo). Themes with their own script (Rashi, STaM) keep it. */
@@ -90,6 +126,9 @@ class Prefs(context: Context) {
     fun saveShortcuts(m: Map<String, String>) { shortcutsRaw = formatShortcuts(m) }
 
     companion object {
+        private val EASY = linkedMapOf<String, Any>("height_pct" to 120, "label_size" to 130, "bold_labels" to true, "contrast" to true,
+            "big_strip" to true, "long_press_ms" to 450, "popup_preview" to true)
+
         fun parseShortcuts(raw: String): Map<String, String> {
             val m = LinkedHashMap<String, String>()
             raw.split('\n').forEach { line ->

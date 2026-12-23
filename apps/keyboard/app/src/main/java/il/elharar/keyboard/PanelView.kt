@@ -86,7 +86,14 @@ class PanelView(context: Context) : View(context) {
     /** The user's animations setting. */
     var animations = true
     private var els: List<PanelEl> = emptyList()
-    private val dp = resources.displayMetrics.density
+    private var dp = resources.displayMetrics.density
+    /** Everything in the panel a size larger. */
+    var big = false; set(v) {
+        if (field == v) return
+        field = v; dp = resources.displayMetrics.density * if (v) 1.18f else 1f
+        bodyP.textSize = 15 * dp; noteP.textSize = 12.5f * dp; tileP.textSize = 12.5f * dp; clipP.textSize = 14f * dp
+        shimmer = null; relayout(); invalidate()
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val surface = Surface(dp)
     private val background = PanelBackground(this)
@@ -274,7 +281,7 @@ class PanelView(context: Context) : View(context) {
                 el.footer -> {}
                 el.look == PanelEl.Look.KEY -> placed += Placed(el, cellRect(el.cell ?: RectF(0f, 0f, 1f, 1f)), fixed = true)
                 el.look == PanelEl.Look.TILE -> {
-                    val cols = max(4, (w / (104 * dp)).toInt())
+                    val cols = max(if (big) 3 else 4, (w / (104 * dp)).toInt())
                     val r = cell("tile", cols, 74 * dp)
                     placed += Placed(el, r, layoutText(el.label, tileP, r.width() - 8 * dp, 2, Layout.Alignment.ALIGN_CENTER, 0f))
                 }

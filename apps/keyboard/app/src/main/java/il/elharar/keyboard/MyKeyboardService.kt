@@ -251,6 +251,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     internal fun injectAiResultForTest(action: AiAction, text: String) {
         aiState = AiState.Result(action, text, readField()!!, action.replaces); showContent(Content.TOOLS)
     }
+    internal fun stripViewForTest() = topBar
     internal fun openToolsForTest() = showContent(Content.TOOLS)
     internal fun fontSendOnForTest() = fontSendOn
     internal fun showContentForTest(name: String) = showContent(Content.valueOf(name))
@@ -383,10 +384,12 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (root == null) return
         applyOneHand()
         // Optional photo background: one picture across strip + keys. Read in the background the first time.
-        val photo = if (prefs.bgImageOn) BgImage.ready(this) { applySettings() } else null
-        val art = prefs.artOn && !(prefs.bgImageOn && BgImage.waiting(this)) // no drawing for a moment before the photo
+        val photoOn = prefs.bgImageOn && !prefs.contrast
+        val photo = if (photoOn) BgImage.ready(this) { applySettings() } else null
+        val art = prefs.artOn && !(photoOn && BgImage.waiting(this)) // no drawing for a moment before the photo
         theme = Themes.withAccent(Themes.current(this, prefs.themeId, prefs.nightThemeId), prefs.accentColor)
-            .let { if (art) it else it.copy(art = null) }
+            .let { if (prefs.contrast) Themes.strong(it) else if (art) it else it.copy(art = null) }
+        topBar.big = prefs.bigStrip; panel.big = prefs.bigStrip
         kb.animations = prefs.animations; topBar.animations = prefs.animations; rail.animations = prefs.animations
         kb.keyShape = prefs.keyShape
         kb.theme = theme
@@ -396,7 +399,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         kb.showTrail = prefs.glideTrail
         kb.popupPreview = prefs.popupPreview
         kb.showHints = prefs.keyHints
-        kb.borderless = prefs.borderless
+        kb.borderless = prefs.borderless && !prefs.contrast
         kb.labelSize = prefs.labelSizePct / 100f
         kb.longPressMs = prefs.longPressMs.toLong()
         topBar.theme = theme
@@ -436,7 +439,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         if (key == "clips" || key?.startsWith("emoji_") == true || key?.startsWith("st_") == true || key == "tips_shown" ||
-            key == "last_lang" || key == "voice_told" || key == "voice_online" || key == "translate_ok_for") return
+            key == "last_lang" || key == "voice_told" || key == "voice_online" || key == "translate_ok_for" || key == "easy_was") return
         if (key == "dict_version") { userDict.reload(); if (userDict.size() == 0) aims.clear(); return } // "forget everything" includes the aim
         // "bg_version" (a new photo was saved) falls through to applySettings below.
         if (key == "clip_history") updateClipWatcher()
@@ -1294,14 +1297,14 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             if (before.endsWith(" ")) {
                 val (prev2, prev) = TextTools.previousWords(before)
                 val words = if (prev != NextWords.START) suggester.predict(prev, 3, lang, prev2) else emptyList()
-                if (words.isNotEmpty()) return slots(words.getOrNull(0), words.getOrNull(1), words.getOrNull(2)) { picked -> pickSuggestion(picked, true) }
+                if (words.isNotEmpty()) return slots(words.getOrNull(0), words.getOrNull(1), words.getOrNull(2)) { picked -> pickSuggestion(picked, true) } + micIcon()
             }
             freshShot()?.let { s ->
-                return listOf(toolsIcon(), BarItem("שלח את צילום המסך", "image", BarStyle.CHIP, weight = 1f) { sendShot(s) })
+                return listOf(toolsIcon(), BarItem("שלח את צילום המסך", "image", BarStyle.CHIP, weight = 1f) { sendShot(s) }) + micIcon()
             }
             recentClip()?.let { (stamp, clip) ->
                 val shown = clip.replace('\n', ' ').let { if (it.length > 28) it.take(28) + "…" else it }
-                return listOf(toolsIcon(), BarItem("הדבק: $shown", "clipboard", BarStyle.CHIP, weight = 1f) { usedClips += stamp; pasteText(clip) })
+                return listOf(toolsIcon(), BarItem("הדבק: $shown", "clipboard", BarStyle.CHIP, weight = 1f) { usedClips += stamp; pasteText(clip) }) + micIcon()
             }
             return emptyList()
         }
@@ -1322,6 +1325,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     /** Shows the toolbar (emoji, clipboard, mic, tools...) instead of suggestions. */
     private fun toolsIcon() = BarItem(icon = "grid", style = BarStyle.ICON) { toolbarPinned = true; refreshStrip() }
+
+    /** The microphone at the other end of the strip. Not while a word is being typed: then the words need the room. */
+    private fun micIcon(): List<BarItem> = if (prefs.micStrip) listOf(BarItem(icon = "mic", style = BarStyle.ICON) { onMicTap() }) else emptyList()
 
     private fun insertPlain(t: String) { ic()?.commitText(t, 1); afterEdit() }
 
@@ -1514,19 +1520,28 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         glideAlternatives = alts
     }
 
-    /** The toolbar reads from the right, most used first. "Hide" stays at the far left, where the button that opened the row was. */
+    /** The button [id] of the [Toolbar]; null when there is nothing for it to do here. */
+    private fun tool(id: String, active: Content?): BarItem? {
+        fun on(c: Content) = if (active == c) "on" else ""
+        fun open(c: Content) = BarItem(on(c), id, BarStyle.ICON) { toggleContent(c) }
+        return when (id) {
+            "emoji" -> BarItem(on(Content.EMOJI), id, BarStyle.ICON) { if (active == Content.EMOJI) showContent(Content.KEYS) else openEmoji() }
+            "clipboard" -> open(Content.CLIP)
+            "mic" -> BarItem("", id, BarStyle.ICON) { onMicTap() }
+            "ai" -> open(Content.TOOLS)
+            "translate" -> if (ai.isReady() && !sensitive) BarItem(if (search == Search.TRANSLATE) "on" else "", id, BarStyle.ICON) { toggleTranslate() } else null
+            "cursor" -> open(Content.EDIT)
+            "undo" -> BarItem(if (undo.canUndo() && !sensitive) "" else "off", id, BarStyle.ICON) { doUndo() }
+            "palette" -> open(Content.THEMES)
+            "settings" -> BarItem("", id, BarStyle.ICON) { openSettings(null) }
+            else -> null
+        }
+    }
+
+    /** The toolbar reads from the right, in the user's order. "Hide" stays at the far left, where the button that opened the row was. */
     private fun toolbarItems(active: Content?): List<BarItem> {
         val l = ArrayList<BarItem>()
-        fun on(c: Content) = if (active == c) "on" else ""
-        l += BarItem(on(Content.EMOJI), "emoji", BarStyle.ICON) { if (active == Content.EMOJI) showContent(Content.KEYS) else openEmoji() }
-        l += BarItem(on(Content.CLIP), "clipboard", BarStyle.ICON) { toggleContent(Content.CLIP) }
-        l += BarItem("", "mic", BarStyle.ICON) { onMicTap() }
-        l += BarItem(on(Content.TOOLS), "ai", BarStyle.ICON) { toggleContent(Content.TOOLS) }
-        if (ai.isReady() && !sensitive) l += BarItem(if (search == Search.TRANSLATE) "on" else "", "translate", BarStyle.ICON) { toggleTranslate() }
-        l += BarItem(on(Content.EDIT), "cursor", BarStyle.ICON) { toggleContent(Content.EDIT) }
-        l += BarItem(if (undo.canUndo() && !sensitive) "" else "off", "undo", BarStyle.ICON) { doUndo() }
-        l += BarItem(on(Content.THEMES), "palette", BarStyle.ICON) { toggleContent(Content.THEMES) }
-        l += BarItem("", "settings", BarStyle.ICON) { openSettings(null) }
+        for (id in Toolbar.shown(prefs.toolbar)) tool(id, active)?.let { l += it }
         l += if (active != null) BarItem("", "keyboard", BarStyle.ICON) { showContent(Content.KEYS) }
         else if (toolbarPinned) BarItem("", "hide", BarStyle.ICON, say = "חזרה להצעות") { toolbarPinned = false; refreshStrip() }
         else BarItem("", "hide", BarStyle.ICON, say = "הסתרת המקלדת") { requestHideSelf(0) }
@@ -1838,11 +1853,17 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         AiAction.SHORTEN -> "shorten"; AiAction.REPLY -> "reply"; AiAction.SUMMARIZE -> "summarize"; AiAction.CONTINUE -> "continue"; AiAction.ASK -> "ask"; AiAction.NIQQUD -> "niqqud"
     }
 
+    /** All AI actions are shown, not only the common ones. */
+    private var aiMore = false
+    /** Tools that touch nothing in a private field. */
+    private val SAFE_TOOLS = setOf("emoji", "cursor", "palette", "settings")
+
     private fun toolsPanel(): List<PanelEl> {
         val l = ArrayList<PanelEl>()
         if (sensitive) {
             l += PanelEl.Title("כלים", "private")
             l += PanelEl.Body("בשדה הזה (סיסמה או שדה פרטי) הכלים והבינה המלאכותית כבויים, כדי שכלום לא יישמר ולא יישלח.", boxed = true)
+            for (id in Toolbar.hidden(prefs.toolbar)) if (id in SAFE_TOOLS) tool(id, null)?.let { t -> l += PanelEl.Btn(Toolbar.name(id), id, look = PanelEl.Look.TILE) { t.action?.invoke() } }
             return l
         }
         when (val st = aiState) {
@@ -1884,6 +1905,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         fun tile(label: String, icon: String, accent: Boolean = false, on: Boolean? = null, act: () -> Unit) {
             l += PanelEl.Btn(label, icon, if (accent) BarStyle.CHIP_ACCENT else BarStyle.CHIP, look = PanelEl.Look.TILE, on = on, action = act)
         }
+        // What is ready to use comes first; without a key the AI only offers its settings, below. A special script has its "send" on top.
+        val aiFirst = ai.isReady() && !theme.hasDecorativeFont
+        if (aiFirst) aiTools(l)
         l += PanelEl.Title("כלים", "grid")
         val field = readField()
         if (theme.hasDecorativeFont) {
@@ -1909,18 +1933,27 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }
         tile("שורת מספרים", "numrow", on = prefs.numberRow) { prefs.numberRow = !prefs.numberRow; applySettings(); showContent(Content.KEYS) }
         tile("רטט", "vibrate", on = prefs.vibrate) { prefs.vibrate = !prefs.vibrate; rebuildPanel() }
+        for (id in Toolbar.hidden(prefs.toolbar)) if (id != "translate") tool(id, null)?.let { t ->
+            tile(Toolbar.name(id), id) { if (id == "undo") showContent(Content.KEYS); t.action?.invoke() }
+        }
+        if (!aiFirst) aiTools(l)
+        return l
+    }
+
+    /** The AI part of the tools panel: the common actions, and the rest behind "more". */
+    private fun aiTools(l: ArrayList<PanelEl>) {
         l += PanelEl.Title("בינה מלאכותית", "ai", group = true)
         if (!ai.isReady()) {
             l += PanelEl.Body("תיקון שגיאות, ניסוח, תרגום ותשובות. כדי להפעיל: בהגדרות המקלדת מדביקים מפתח API (Claude, Gemini או Groq) ומדליקים. שום דבר לא נשלח לפני כן.", tone = PanelEl.Tone.NOTE)
             l += PanelEl.Btn("בינה מלאכותית כבויה · פתח הגדרות", "settings", BarStyle.CHIP_ACCENT, full = true) { openSettings("ai") }
-            return l
+            return
         }
         l += PanelEl.Btn("תרגום תוך כדי הקלדה", "translate", BarStyle.CHIP_ACCENT, full = true) { toggleTranslate() }
         // Most used first.
-        val order = listOf(AiAction.FIX, AiAction.IMPROVE, AiAction.REPLY, AiAction.ASK)
-        for (a in order + AiAction.values().filter { it !in order }) l += PanelEl.Btn(a.label, aiIcon(a), look = PanelEl.Look.TILE, ai = true) { if (a == AiAction.ASK) openAsk() else runAi(a, null) }
+        val order = listOf(AiAction.FIX, AiAction.IMPROVE, AiAction.REPLY, AiAction.ASK, AiAction.TO_EN, AiAction.SUMMARIZE, AiAction.SHORTEN)
+        for (a in if (aiMore) order + AiAction.values().filter { it !in order } else order) l += PanelEl.Btn(a.label, aiIcon(a), look = PanelEl.Look.TILE, ai = true) { if (a == AiAction.ASK) openAsk() else runAi(a, null) }
+        l += PanelEl.Btn(if (aiMore) "פחות" else "עוד פעולות", if (aiMore) "up" else "hide", look = PanelEl.Look.TILE, ai = true) { aiMore = !aiMore; panel.setContent(toolsPanel(), keepScroll = true) }
         l += PanelEl.Body("נשלח אל ${ai.providerName()} רק כשלוחצים על פעולה. התוצאה מוצגת כאן קודם, ורק \"החל\" משנה את הטקסט.", tone = PanelEl.Tone.NOTE)
-        return l
     }
 
     private fun copyText(t: String) {
@@ -2144,9 +2177,15 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     override fun onFinal(text: String): Unit = safe("voice") {
         val s = voiceSnapshot ?: return@safe
         if (writeVoice(text, last = true)) undo.recordReplace(s.selected, voiceShown)
-        else toast("הטקסט בשדה השתנה בזמן ההאזנה - התוצאה לא הוכנסה")
+        else { toast("הטקסט בשדה השתנה בזמן ההאזנה - התוצאה לא הוכנסה"); voice?.stop() }
         voiceShown = ""; voiceLoose = false; voiceSnapshot = null
         afterEdit()
+    }
+
+    override fun onVoiceMore(): Boolean {
+        if (!prefs.voiceLong || sensitive || search != Search.NONE || contentMode != Content.KEYS) return false
+        voiceSnapshot = readField() ?: return false
+        return true
     }
 
     override fun onVoiceError(msg: String) { if (voiceShown.isEmpty()) toast(msg) } // else: what was heard is there

@@ -13,6 +13,8 @@ import android.graphics.Paint
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.speech.RecognitionListener
@@ -137,6 +139,8 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
         fun onVoiceError(msg: String)
         /** The phone itself can't recognize [lang]; the phone's regular speech service took over by itself. */
         fun onVoiceOnline(lang: String) {}
+        /** A sentence was delivered: go on listening for the next one? */
+        fun onVoiceMore(): Boolean = false
         fun onVoiceEnd()
     }
 
@@ -144,6 +148,9 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
     private val OWN_ERRORS = intArrayOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_AUDIO)
     private var rec: SpeechRecognizer? = null
     var listening = false; private set
+    /** The user asked to stop: the sentence under way is the last one. */
+    private var finishing = false
+    private val main = Handler(Looper.getMainLooper())
 
     val onDevice: Boolean get() = Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
     fun available(): Boolean = onDevice || SpeechRecognizer.isRecognitionAvailable(context)
@@ -156,7 +163,9 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
         stop()
         val regular = SpeechRecognizer.isRecognitionAvailable(context)
         usingOnDevice = onDevice && !(online && regular) && Build.VERSION.SDK_INT >= 31
-        var heard = false
+        var heard = false; var rounds = 0; var again = false
+        finishing = false
+        lateinit var go: () -> Unit
         val r = if (usingOnDevice && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         else SpeechRecognizer.createSpeechRecognizer(context)
         rec = r
@@ -175,12 +184,21 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
             override fun onResults(b: Bundle?) {
                 if (rec !== r) return
                 val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                listening = false
                 if (!t.isNullOrBlank()) cb.onFinal(t)
+                // (Writing the words can also stop us: the field may have changed.)
+                if (rec === r && !finishing && !t.isNullOrBlank() && cb.onVoiceMore()) { rounds++; again = false; go(); return }
+                listening = false
                 cb.onVoiceEnd()
             }
             override fun onError(error: Int) {
                 if (rec !== r) return
+                if (rounds > 0) {
+                    // Between sentences some recognizers need a moment before they listen again; silence simply ends it.
+                    if (!again && !finishing && (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) {
+                        again = true; main.postDelayed({ if (rec === r && !finishing) go() }, 300); return
+                    }
+                    listening = false; cb.onVoiceEnd(); return
+                }
                 listening = false
                 val langMissing = Build.VERSION.SDK_INT >= 31 && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
                 // The phone's own recognizer gave up before hearing anything: go on with the regular one, without another tap.
@@ -205,12 +223,16 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         if (usingOnDevice) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        // Punctuation, where the recognizer can add it.
+        if (Build.VERSION.SDK_INT >= 33) i.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        go = { r.startListening(i) }
         listening = true
-        r.startListening(i)
+        go()
     }
 
     /** Stop listening but still deliver what was said (the user tapped "stop"). */
     fun finish() {
+        finishing = true
         val r = rec ?: return
         try { r.stopListening() } catch (_: Exception) { }
     }

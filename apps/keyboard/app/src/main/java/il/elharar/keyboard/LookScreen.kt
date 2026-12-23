@@ -63,11 +63,12 @@ class KeyboardPreview(private val ui: Ui, private val scale: Float) : FrameLayou
         val t = if (prefs.artOn) theme else theme.copy(art = null)
         if (animate && ui.animate && isLaidOut && width > 0) startReveal()
         kb.animations = false; bar.animations = false // the reveal below is the transition here
+        bar.big = prefs.bigStrip
         bar.theme = t; kb.theme = t; rail.theme = t; col.setBackgroundColor(t.bgBottom)
         kb.layout = Layouts.hebrew(prefs.numberRow, deleteTop = prefs.deleteTop)
         kb.heightPercent = prefs.heightPercent
         kb.keyShape = prefs.keyShape; rail.photo = photo != null
-        kb.borderless = prefs.borderless
+        kb.borderless = prefs.borderless && !prefs.contrast
         kb.labelSize = prefs.labelSizePct / 100f
         kb.showHints = prefs.keyHints
         kb.showTrail = prefs.glideTrail
@@ -284,6 +285,11 @@ class SampleCard(private val ui: Ui, private val label: String, private val shap
 }
 
 /** Everything about how the keyboard looks, in four short tabs under a keyboard that shows each change at once. */
+/** Sizes of the letters on the keys, in percent. */
+val LABEL_SIZES = listOf(90 to "קטן", 100 to "רגיל", 115 to "גדול", 130 to "ענק")
+/** Long press, in milliseconds. */
+val LONG_PRESS = listOf(250 to "קצר", 320 to "רגיל", 450 to "ארוך", 650 to "ארוך מאוד")
+
 class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
     private lateinit var stage: PreviewStage
     private lateinit var tabs: Segmented<Int>
@@ -424,7 +430,7 @@ class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
     private fun sizeTab() {
         card {
             slider("height", "%d%%", 75, 130, prefs.heightPercent, 1, { stage.preview.height(it) }) { prefs.heightPercent = it; refresh() }
-            segment("label_size", null, listOf(90 to "קטן", 100 to "רגיל", 115 to "גדול"), prefs.labelSizePct) { prefs.labelSizePct = it; refresh() }
+            segment("label_size", null, LABEL_SIZES, prefs.labelSizePct) { prefs.labelSizePct = it; refresh() }
             segment("one_hand", "המקלדת נצמדת לצד של האגודל", listOf(0 to "כבוי", 1 to "ימין", 2 to "שמאל"), prefs.oneHand) { prefs.oneHand = it; refresh() }
         }
         if (prefs.heightPercent != 100) { val b = ui.button("חזרה לגובה הרגיל", icon = "undo") { prefs.heightPercent = 100; refresh(); rebuild() }; body.addView(b, top(14)) }
