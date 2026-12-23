@@ -274,4 +274,56 @@ class VoiceAndChatTest {
             "a@b.com", "12345678901234567890123456")) assertFalse(s, Secrets.inText(s))
         for (s in listOf("AIzaSyAbcdefgh12345", "AQ.Ab8RN6abcdefgh12", "ghp_abcdefghij0123456789", "-----BEGIN PRIVATE KEY-----")) assertTrue(s, Secrets.inText(s))
     }
+
+    // ---------- putting an answer in the field ----------
+
+    private fun answer(text: String, action: AiAction = AiAction.IMPROVE) { svc.injectAiResultForTest(action, text); idle() }
+    private fun apply() = tap("החל על הטקסט")
+
+    @Test fun anAnswerIsAppliedAlsoAfterTheCursorMoved() {
+        start(); ic.commitText("טקסט ארוך עם טעויות\n", 1); answer("טקסט ארוך בלי טעויות")
+        ic.setSelection(4, 4); report(); apply(); assertEquals("טקסט ארוך בלי טעויות", text())
+        svc.undoForTest(); idle(); assertEquals("טקסט ארוך עם טעויות\n", text())
+        answer("אחר"); ic.setSelection(0, 5); apply(); assertEquals("also over a new marking", "אחר", text())
+    }
+
+    @Test fun aMarkedPartIsReplacedAlsoAfterTheMarkingIsGone() {
+        start(); ic.commitText("אני אוהב גשם מאוד", 1); ic.setSelection(9, 12); answer("שמש"); ic.setSelection(2, 2); report()
+        apply(); assertEquals("אני אוהב שמש מאוד", text())
+    }
+
+    @Test fun aVeryLongTextIsReplacedAsAWhole() {
+        start(); ic.commitText("מילה ".repeat(2500), 1); answer("קצר"); apply(); assertEquals("קצר", text())
+    }
+
+    @Test fun aChangedFieldAsksWhatToDo() {
+        start(); ic.commitText("שלום", 1); answer("שלום רב"); ic.commitText(" לך", 1); report()
+        apply(); assertEquals("שלום לך", text())
+        assertTrue(els().any { it is PanelEl.Body && it.text.contains("השתנה") }); tap("הוסף"); assertEquals("שלום לך שלום רב", text())
+        answer("אחר"); ic.commitText("!", 1); apply(); tap("החלף הכל"); assertEquals("אחר", text())
+    }
+
+    /** An app that ignores deletions around the cursor. */
+    @Test fun anAppThatIgnoresTheDeletionStillGetsTheAnswer() {
+        start(); ic.commitText("טעות", 1)
+        val own = ic; var all = false; var stubborn = true
+        svc.testIc = object : android.view.inputmethod.InputConnectionWrapper(own, false) {
+            override fun deleteSurroundingText(a: Int, b: Int) = true
+            override fun commitText(t: CharSequence?, n: Int): Boolean { if (stubborn && !all) return true; return super.commitText(t, n) }
+            override fun performContextMenuAction(id: Int): Boolean { if (id == android.R.id.selectAll) { all = true; own.setSelection(0, own.editable.length) }; return true }
+        }
+        answer("תיקון"); apply(); idle(700); assertEquals("תיקון", text())
+        all = false; answer("עוד"); ic.setSelection(0, 0)
+        svc.testIc = object : android.view.inputmethod.InputConnectionWrapper(own, false) { override fun commitText(t: CharSequence?, n: Int) = true; override fun deleteSurroundingText(a: Int, b: Int) = true }
+        apply(); idle(900)
+        assertTrue("it says so instead of doing nothing", els().any { it is PanelEl.Body && it.text.contains("לא נתנה להחליף") })
+    }
+
+    @Test fun messagesAreSeenAlsoWithoutPermissionForNotifications() {
+        start(); org.robolectric.shadows.ShadowToast.reset()
+        shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).setNotificationsEnabled(false)
+        svc.openToolsForTest(); idle(); tap("מצב פרטי")
+        assertTrue(strip().toString(), strip().any { it.label.contains("מצב פרטי") }); assertNull(org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        idle(8000); assertTrue(strip().none { it.label.contains("מצב פרטי") })
+    }
 }

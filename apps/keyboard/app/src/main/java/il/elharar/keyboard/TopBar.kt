@@ -195,9 +195,10 @@ class TopBar(context: Context) : View(context) {
             x += iw
             font(it)
             var size = 0f
-            if (it.style == BarStyle.WORD || it.style == BarStyle.BEST) {
-                val tw = text.measureText(it.label); val room = iw - 14 * dp
-                if (tw > room && room > 0) { size = max(text.textSize * room / tw * 0.99f, min(text.textSize, 13f * dp)); text.textSize = size }
+            val word = it.style == BarStyle.WORD || it.style == BarStyle.BEST
+            if (word || it.weight > 0 && it.font == null && it.style != BarStyle.FIELD) {
+                val tw = text.measureText(it.label); val room = iw - (if (word) 14 else if (it.icon != null) 52 else 28) * dp
+                if (tw > room && room > 0) { size = max(text.textSize * room / tw * 0.99f, min(text.textSize, (if (word) 13f else 11.5f) * dp)); text.textSize = size }
             }
             sizes += size
             fitted += when (it.style) {
@@ -268,7 +269,7 @@ class TopBar(context: Context) : View(context) {
                 BarStyle.ICON -> drawIcon(c, it, r, down)
                 BarStyle.WORD, BarStyle.BEST -> drawWord(c, it, i, r, down, shown, if (fade < 1f && fresh.getOrElse(i) { false }) 0.25f + 0.75f * fade else 1f)
                 BarStyle.FIELD -> drawField(c, it, r, shown, moving)
-                else -> drawChip(c, it, r, down, shown, moving)
+                else -> drawChip(c, it, i, r, down, shown, moving)
             }
         }
         c.restore()
@@ -346,7 +347,7 @@ class TopBar(context: Context) : View(context) {
         }
     }
 
-    private fun drawChip(c: Canvas, it: BarItem, r: RectF, down: Boolean, shown: String, moving: Boolean) {
+    private fun drawChip(c: Canvas, it: BarItem, i: Int, r: RectF, down: Boolean, shown: String, moving: Boolean) {
         val rr = tmpRect.apply { set(r.left + 4 * dp, 6 * dp, r.right - 4 * dp, r.bottom - 6 * dp) }
         val rad = rr.height() / 2
         val fg = when (it.style) { BarStyle.CHIP_ACCENT -> colors.onAccent; BarStyle.CHIP_DANGER -> 0xFFFFFFFF.toInt(); else -> theme.label }
@@ -357,7 +358,7 @@ class TopBar(context: Context) : View(context) {
         }
         if (it.font != null) surface.stroke(c, rr, rad, KeyboardView.withAlpha(colors.accentInk, 0x80), dp) // a live preview, not a button
         if (down) surface.fill(c, rr, rad, colors.pressed)
-        font(it); text.color = fg
+        fontAt(i); text.color = fg
         val iw = if (it.icon != null) 22 * dp else 0f
         val total = text.measureText(shown) + iw
         val right = rr.centerX() + total / 2

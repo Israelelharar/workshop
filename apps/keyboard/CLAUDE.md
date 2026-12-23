@@ -3,7 +3,7 @@
 A personal Android keyboard. Read this before working on it, and keep the decisions log.
 
 ## Basics
-- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 4.4.0 (versionCode 32)
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 4.4.1 (versionCode 33)
 - **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
 - **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
 
@@ -20,7 +20,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 ## Build and test
 Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
-./gradlew testDebugUnitTest       # 443 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
+./gradlew testDebugUnitTest       # 449 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
 ```
 In the cloud: workflow `keyboard-apk` (tests and APK).
@@ -48,3 +48,4 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 - 2026-12-23 (4.4.0): the toolbar is arranged by the user (`Toolbar`). The tools button can't be hidden: every hidden button is in its panel.
 - 2026-12-23 (4.4.0): dictation goes on after each sentence until silence, "stop" or typing. It can be turned off in the settings.
 - 2026-12-23 (4.4.0): "large and clear" (`Prefs.easy`) remembers what it changed and puts it back. High contrast is a layer over any theme (`Themes.strong`), not a theme of its own.
+- 2026-12-23 (4.4.1): applying an AI answer compares only the text, not the cursor. If the text itself changed, the panel asks. Messages go through `toast()` in the service: without notification permission Android drops toasts, so they are shown on the strip.

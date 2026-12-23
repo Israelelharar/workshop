@@ -3,6 +3,7 @@ package il.elharar.keyboard
 /** The longer texts of the settings app: what's new, the guide, the on-phone checklist and credits. */
 object HelpData {
     val WHATS_NEW = listOf(
+        "תוקן: \"החל על הטקסט\" עובד גם אם נגעתם בשדה בזמן שקראתם את התשובה",
         "מסך נגישות חדש, עם \"מצב גדול וברור\" בלחיצה אחת",
         "סרגל הכלים: בוחרים אילו כפתורים יופיעו ובאיזה סדר",
         "ההקלטה ממשיכה גם אחרי הפסקה קצרה בדיבור, ויש מיקרופון גם ליד ההצעות",

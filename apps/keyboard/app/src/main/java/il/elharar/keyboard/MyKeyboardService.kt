@@ -200,7 +200,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         class Loading(val action: AiAction) : AiState()
         class Result(val action: AiAction, val text: String, val snap: Snapshot, val replaceField: Boolean, val warning: String? = null,
             /** The question, or the copied message that was answered (for "again"). */
-            val asked: String? = null, val note: String? = null) : AiState()
+            val asked: String? = null, val note: String? = null,
+            /** The text in the field is another one by now: the user decides what to do with the answer. */
+            val changed: Boolean = false) : AiState()
         /** A reply to the last copied text: the user sees it before it is sent. */
         class Confirm(val copied: String) : AiState()
         class Error(val msg: String, val retry: (() -> Unit)? = null) : AiState()
@@ -270,7 +272,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
 
     /** What the field looked like when a voice/AI request started; results only apply if it is unchanged. */
-    data class Snapshot(val epoch: Int, val before: String, val after: String, val selected: String)
+    data class Snapshot(val epoch: Int, val before: String, val after: String, val selected: String) {
+        val whole get() = before + selected + after
+    }
 
     // ---------------- lifecycle ----------------
 
@@ -645,7 +649,19 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         } catch (_: Exception) { }
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    /**
+     * A short message. Android 13+ silently drops the toasts of an app that has no permission for notifications, and a
+     * keyboard has no reason to ask for one: then the message is shown on the strip.
+     */
+    private fun toast(s: String) {
+        val seen = try { (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled() } catch (_: Exception) { true }
+        if (seen || root == null) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); return }
+        notice = s
+        main.removeCallbacks(noticeOver); main.postDelayed(noticeOver, 2500L + 45L * s.length)
+        refreshStrip()
+    }
+    private var notice: String? = null
+    private val noticeOver = Runnable { if (notice != null) { notice = null; refreshStrip() } }
 
     // ---------------- keys ----------------
 
@@ -795,7 +811,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         clearTransient()
         undoHint = false
         toolbarPinned = false
-        tip = null
+        tip = null; notice = null
         val letter = text.length == 1 && Character.isLetter(text[0])
         val punct = text.length == 1 && text[0] in ".,?!:;"
         if (punct && !lastAutoSpace && !glideWasLast && correctBefore(ic, text)) return
@@ -1190,7 +1206,12 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (root == null) return
         updateAutoCap()
         val items = ArrayList<BarItem>()
+        val say = notice
         when {
+            say != null -> {
+                items += BarItem(say, style = BarStyle.CHIP, weight = 1f) { noticeOver.run() }
+                items += BarItem(icon = "close", style = BarStyle.ICON) { noticeOver.run() }
+            }
             search == Search.EMOJI -> {
                 items += BarItem(icon = "close", style = BarStyle.ICON) { closeSearch() }
                 items += BarItem(searchBuf.toString(), "search", BarStyle.FIELD, hint = "חיפוש אימוג'י…")
@@ -1879,7 +1900,13 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 st.warning?.let { l += PanelEl.Body("⚠ $it", tone = PanelEl.Tone.WARN) }
                 l += PanelEl.Body(st.text, boxed = true, tone = PanelEl.Tone.RESULT)
                 st.note?.let { l += PanelEl.Body(it, tone = PanelEl.Tone.NOTE) }
-                l += PanelEl.Btn(if (st.replaceField) "החל על הטקסט" else "הכנס", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAiResult(st) }
+                if (st.changed) {
+                    l.add(1, PanelEl.Body("⚠ הטקסט בשדה השתנה מאז הבקשה. מה לעשות עם התשובה?", tone = PanelEl.Tone.WARN))
+                    if (st.snap.selected.isEmpty()) {
+                        l += PanelEl.Btn("החלף הכל", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAnyway(st, true) }
+                        l += PanelEl.Btn("הוסף", "paste", footer = true) { applyAnyway(st, false) }
+                    } else l += PanelEl.Btn("הוסף ליד הסמן", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAnyway(st, false) }
+                } else l += PanelEl.Btn(if (st.replaceField) "החל על הטקסט" else "הכנס", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAiResult(st) }
                 l += PanelEl.Btn("העתק", "copy", footer = true) { copyText(st.text) }
                 l += PanelEl.Btn("נסה שוב", "retry", footer = true) { runAi(st.action, st.asked) }
                 l += PanelEl.Btn("סגור", "close", footer = true) { aiState = AiState.Idle; rebuildPanel() }
@@ -1966,8 +1993,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     private fun readField(): Snapshot? {
         val ic = ic() ?: return null
-        val before = ic.getTextBeforeCursor(MAX_FIELD, 0)?.toString() ?: return null
-        val after = ic.getTextAfterCursor(MAX_FIELD, 0)?.toString() ?: ""
+        val before = ic.getTextBeforeCursor(MAX_READ, 0)?.toString() ?: return null
+        val after = ic.getTextAfterCursor(MAX_READ, 0)?.toString() ?: ""
         val sel = ic.getSelectedText(0)?.toString() ?: ""
         return Snapshot(epoch, before, after, sel)
     }
@@ -2253,12 +2280,75 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             val reply = st.action == AiAction.REPLY && (st.snap.before + st.snap.after + st.snap.selected).isBlank()
             if (reply) { ic.commitText(st.text, 1); undo.recordReplace("", st.text) }
             else {
-                if (!sameField(st.snap)) { toast("הטקסט בשדה השתנה מאז הבקשה - לא הוחל. אפשר לנסות שוב."); return }
-                replaceFieldText(st.snap, st.text)
+                if (!putInstead(st)) return
             }
         }
         aiState = AiState.Idle
         showContent(Content.KEYS)
+    }
+
+    /**
+     * Puts the answer in place of the text it was made from. Only the text counts: the cursor may have moved, and the marking
+     * may be gone, from a tap in the field while the answer was read. False if the answer stays on the panel.
+     */
+    private fun putInstead(st: AiState.Result): Boolean {
+        val ic = ic() ?: return false
+        val s = st.snap
+        val now = readField() ?: readField() ?: run { toast("האפליקציה לא ענתה, אפשר ללחוץ שוב"); return false }
+        val part = s.selected.isNotEmpty()
+        if (if (part) now.whole != s.whole else now.whole.trim() != s.whole.trim()) {
+            aiState = AiState.Result(st.action, st.text, s, st.replaceField, st.warning, st.asked, st.note, changed = true)
+            rebuildPanel(); return false
+        }
+        if (part) {
+            if (now != s) ic.setSelection(s.before.length, s.before.length + s.selected.length)
+            replaceFieldText(s, st.text)
+        } else replaceWhole(now, st.text)
+        checkApplied(st, now.whole, again = true)
+        return true
+    }
+
+    private fun replaceWhole(now: Snapshot, text: String) {
+        val ic = ic() ?: return
+        ic.beginBatchEdit()
+        ic.finishComposingText() // (unfinished text is skipped by the deletion)
+        ic.deleteSurroundingText(now.before.length, now.after.length)
+        ic.commitText(text, 1) // and this replaces what is marked
+        ic.endBatchEdit()
+        undo.recordReplace(now.whole, text)
+        undoHint = true
+        afterEdit()
+    }
+
+    /** Some apps ignore the deletion or the whole change. Then it is done like a person would: mark all and write over. */
+    private fun checkApplied(st: AiState.Result, old: String, again: Boolean) {
+        val myEpoch = epoch
+        main.postDelayed({
+            safe("apply") {
+                val ic = ic() ?: return@safe
+                if (myEpoch != epoch || sensitive || st.text == old || readField()?.whole != old) return@safe
+                if (again && st.snap.selected.isEmpty()) {
+                    ic.beginBatchEdit(); ic.performContextMenuAction(android.R.id.selectAll); ic.commitText(st.text, 1); ic.endBatchEdit()
+                    checkApplied(st, old, again = false)
+                } else {
+                    aiState = AiState.Result(st.action, st.text, st.snap, st.replaceField, "האפליקציה לא נתנה להחליף את הטקסט. אפשר להעתיק ולהדביק.", st.asked, st.note)
+                    showContent(Content.TOOLS)
+                }
+            }
+        }, 300)
+    }
+
+    /** The field changed since the question, and the user chose what to do. */
+    private fun applyAnyway(st: AiState.Result, replace: Boolean) {
+        val ic = ic() ?: return
+        if (sensitive) return
+        if (replace) { val now = readField() ?: return; replaceWhole(now, st.text); checkApplied(st, now.whole, again = true) }
+        else {
+            val b = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+            val out = (if (b.isNotEmpty() && !b[0].isWhitespace()) " " else "") + st.text
+            ic.commitText(out, 1); undo.recordReplace("", out); afterEdit()
+        }
+        aiState = AiState.Idle; showContent(Content.KEYS)
     }
 
     /** Something the user wrote will go along with the question (said in the box itself). */
@@ -2514,6 +2604,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     companion object {
         const val MAX_FIELD = 4000
+        /** The most that is read on each side of the cursor. More than any chat message, or a part of it would stay when it is replaced. */
+        const val MAX_READ = 30_000
         const val MAX_SENT = 20
         const val DRAFT_PAUSE_MS = 200L
         const val TOUCH_SIGMA = 0.25
