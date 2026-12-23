@@ -1,0 +1,43 @@
+# keyboard - מקלדת שלי
+
+A personal Android keyboard. Read this before working on it, and keep the decisions log.
+
+## Basics
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 4.2.0 (versionCode 30)
+- **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
+- **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
+
+## Rules
+- Fast typing comes first. No feature may slow a key down.
+- AI is off until the user connects a key of their own. Keys are typed only in the settings screen and kept encrypted (Android Keystore). Never ask for one in chat, never write one to code or logs.
+- AI results are applied only after a tap and a preview. The translate box is the one exception, after a disclosure.
+- Every new feature goes through the sensitive-field gate: in password and private fields nothing is suggested, learned, saved or sent.
+- The key order was chosen by the user. Only the order: no pictures, fonts or icons of another keyboard.
+- The manifest meta-data name must be exactly `android.view.im`.
+- Every fix comes with a test that fails without it. Report honestly at which level something was checked: unit, JVM behavior, render or device.
+- Each release: raise `versionCode` and `versionName` in `app/build.gradle.kts`, `WHATS_NEW` in `HelpData.kt`, and `docs/status.md`.
+
+## Build and test
+Needs JDK 17 or later and the Android SDK (`ANDROID_HOME`).
+```sh
+./gradlew testDebugUnitTest       # 413 tests, about 4 minutes. Pictures of the screens: app/build/screenshots
+./gradlew assembleRelease
+```
+In the cloud: workflow `keyboard-apk` (tests and APK).
+
+**The signing key is not here and must never be added.** `assembleRelease` signs with the debug key of the machine it runs on, so an APK from GitHub does not install over the user's version. It has to be signed again with the real key, whose certificate SHA-256 starts with `589d6690`.
+
+## Where things live (`app/src/main/java/il/elharar/keyboard`)
+| What | Where |
+|---|---|
+| The service: keys, fields, strip, translate | `MyKeyboardService.kt` |
+| Drawing and touch | `KeyboardView.kt`, `KeyPaint.kt`, `PreviewOverlay.kt` |
+| Layouts, long-press signs | `Layouts.kt` |
+| Suggestions, autocorrect, learned words | `Suggester.kt`, `WordEngine.kt`, `TouchModel.kt` |
+| Themes | `Themes.kt`, `ThemeArt*.kt` |
+| AI providers and recommended models | `Ai.kt` |
+| Settings | `Settings*.kt`, `LookScreen.kt`, `HelpData.kt` |
+| How the word lists were made | `scripts/dict` |
+
+## Decisions
+- 2026-12-23: moved here as a clean copy, without the earlier git history. The checks and decisions of every version are in `docs/status.md`.

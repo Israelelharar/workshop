@@ -1,0 +1,24 @@
+# Tests and builds the keyboard. The APK has a test signature: the real key is never here,
+# so it does not install over the user's version until it is signed again.
+name: keyboard-apk
+on:
+  workflow_dispatch:
+  push:
+    paths: ['apps/keyboard/**', '.github/workflows/keyboard-apk.yml']
+permissions:
+  contents: read
+concurrency: { group: 'keyboard-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults: { run: { working-directory: apps/keyboard } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 17 }
+      - run: ./gradlew testDebugUnitTest --console=plain
+      - run: ./gradlew assembleRelease --console=plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: keyboard-apk, path: apps/keyboard/app/build/outputs/apk/release/app-release.apk, retention-days: 3, if-no-files-found: error }

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- two deep keys: the Latin one behind, the Hebrew one in front -->
+    <group android:pivotX="67.5" android:pivotY="42" android:rotation="12">
+        <path android:fillColor="#14021024" android:pathData="M62.56 33.94L72.44 33.94C78.67 33.94 80.97 36.24 80.97 42.48L80.97 52.35C80.97 58.58 78.67 60.89 72.44 60.89L62.56 60.89C56.33 60.89 54.02 58.58 54.02 52.35L54.02 42.48C54.02 36.24 56.33 33.94 62.56 33.94Z" />
+        <path android:fillColor="#1F021024" android:pathData="M62.79 34.55L72.21 34.55C78.16 34.55 80.36 36.75 80.36 42.7L80.36 52.13C80.36 58.08 78.16 60.28 72.21 60.28L62.79 60.28C56.84 60.28 54.64 58.08 54.64 52.13L54.64 42.7C54.64 36.75 56.84 34.55 62.79 34.55Z" />
+        <path android:fillColor="#33021024" android:pathData="M63.01 35.16L71.99 35.16C77.65 35.16 79.75 37.26 79.75 42.93L79.75 51.9C79.75 57.57 77.65 59.66 71.99 59.66L63.01 59.66C57.35 59.66 55.25 57.57 55.25 51.9L55.25 42.93C55.25 37.26 57.35 35.16 63.01 35.16Z" />
+        <path android:pathData="M62.69 32.94L72.31 32.94C77.74 32.94 79.75 34.94 79.75 40.37L79.75 50C79.75 55.43 77.74 57.44 72.31 57.44L62.69 57.44C57.26 57.44 55.25 55.43 55.25 50L55.25 40.37C55.25 34.94 57.26 32.94 62.69 32.94Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="55.25" android:startY="42" android:endX="79.75" android:endY="42"><item android:offset="0" android:color="#FFC4472C" /><item android:offset="1" android:color="#FF9E3021" /></gradient></aapt:attr>
+        </path>
+        <path android:pathData="M62.69 29.75L72.31 29.75C77.74 29.75 79.75 31.76 79.75 37.19L79.75 46.81C79.75 52.24 77.74 54.25 72.31 54.25L62.69 54.25C57.26 54.25 55.25 52.24 55.25 46.81L55.25 37.19C55.25 31.76 57.26 29.75 62.69 29.75Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="67.5" android:startY="29.75" android:endX="67.5" android:endY="54.25"><item android:offset="0" android:color="#FFFFA377" /><item android:offset="1" android:color="#FFF7703F" /></gradient></aapt:attr>
+        </path>
+        <path android:pathData="M63.84 31.83L71.16 31.83C75.64 31.83 77.3 33.49 77.3 37.98L77.3 45.04C77.3 49.53 75.64 51.19 71.16 51.19L63.84 51.19C59.36 51.19 57.7 49.53 57.7 45.04L57.7 37.98C57.7 33.49 59.36 31.83 63.84 31.83Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="67.5" android:startY="32.2" android:endX="67.5" android:endY="51.8"><item android:offset="0" android:color="#FFF87E50" /><item android:offset="1" android:color="#FFFF9C70" /></gradient></aapt:attr>
+        </path>
+        <path android:fillColor="#FFFFFAF4" android:pathData="M63.36 46.06 67.57 34.56H70.58L74.84 46.06H72.25L71.32 43.44H66.79L65.91 46.06ZM67.52 41.29H70.58L69.02 36.89Z" />
+    </group>
+    <group android:pivotX="47.5" android:pivotY="58.5" android:rotation="-8">
+        <path android:fillColor="#14021024" android:pathData="M40.75 47.48L54.25 47.48C62.77 47.48 65.92 50.63 65.92 59.15L65.92 72.65C65.92 81.18 62.77 84.33 54.25 84.33L40.75 84.33C32.23 84.33 29.07 81.18 29.07 72.65L29.07 59.15C29.07 50.63 32.23 47.48 40.75 47.48Z" />
+        <path android:fillColor="#1F021024" android:pathData="M41.06 48.32L53.94 48.32C62.08 48.32 65.09 51.32 65.09 59.46L65.09 72.35C65.09 80.48 62.08 83.49 53.94 83.49L41.06 83.49C32.92 83.49 29.91 80.48 29.91 72.35L29.91 59.46C29.91 51.32 32.92 48.32 41.06 48.32Z" />
+        <path android:fillColor="#33021024" android:pathData="M41.36 49.15L53.64 49.15C61.38 49.15 64.25 52.02 64.25 59.77L64.25 72.04C64.25 79.79 61.38 82.65 53.64 82.65L41.36 82.65C33.62 82.65 30.75 79.79 30.75 72.04L30.75 59.77C30.75 52.02 33.62 49.15 41.36 49.15Z" />
+        <path android:pathData="M40.92 46.11L54.08 46.11C61.5 46.11 64.25 48.85 64.25 56.28L64.25 69.43C64.25 76.86 61.5 79.61 54.08 79.61L40.92 79.61C33.5 79.61 30.75 76.86 30.75 69.43L30.75 56.28C30.75 48.85 33.5 46.11 40.92 46.11Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="30.75" android:startY="58.5" android:endX="64.25" android:endY="58.5"><item android:offset="0" android:color="#FFD9B98A" /><item android:offset="1" android:color="#FFBE9660" /></gradient></aapt:attr>
+        </path>
+        <path android:pathData="M40.92 41.75L54.08 41.75C61.5 41.75 64.25 44.5 64.25 51.92L64.25 65.08C64.25 72.5 61.5 75.25 54.08 75.25L40.92 75.25C33.5 75.25 30.75 72.5 30.75 65.08L30.75 51.92C30.75 44.5 33.5 41.75 40.92 41.75Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="47.5" android:startY="41.75" android:endX="47.5" android:endY="75.25"><item android:offset="0" android:color="#FFFFFFFF" /><item android:offset="1" android:color="#FFF7E9D0" /></gradient></aapt:attr>
+        </path>
+        <path android:pathData="M42.5 44.6L52.5 44.6C58.63 44.6 60.9 46.87 60.9 53L60.9 62.66C60.9 68.79 58.63 71.06 52.5 71.06L42.5 71.06C36.37 71.06 34.1 68.79 34.1 62.66L34.1 53C34.1 46.87 36.37 44.6 42.5 44.6Z">
+            <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="47.5" android:startY="45.1" android:endX="47.5" android:endY="71.9"><item android:offset="0" android:color="#FFF6EAD5" /><item android:offset="1" android:color="#FFFFFBF3" /></gradient></aapt:attr>
+        </path>
+        <path android:fillColor="#FF0F2C58" android:pathData="M50.95 66.08 46.26 58.5Q45.54 58.87 45.2 59.46Q44.85 60.05 44.74 61.1Q44.68 61.7 44.61 62.99Q44.54 64.28 44.48 65.59Q43 65.68 41.45 65.68H40.45Q40.48 64.25 40.54 63.13Q40.59 62.02 40.62 61.48Q40.77 59.7 41.41 58.47Q42.05 57.24 43.51 56.44Q42.62 55.21 41.84 53.98Q41.05 52.75 40.37 51.52Q41.22 50.98 42.12 50.51Q43.02 50.04 44 49.58Q44.97 51.18 46.01 52.84Q47.06 54.5 48.23 56.13Q49.14 55.9 49.56 55.5Q49.97 55.1 50.09 54.27Q50.17 53.81 50.23 53.08Q50.29 52.35 50.36 51.55Q50.43 50.75 50.46 50.15Q51.12 50.09 51.78 50.08Q52.43 50.07 52.98 50.07Q53.52 50.07 53.85 50.08Q54.18 50.09 54.61 50.09L54.35 53.53Q54.21 55.5 53.33 56.59Q52.46 57.67 50.77 58.3L54.63 64.39Q53.66 64.91 52.75 65.34Q51.83 65.77 50.95 66.08Z" />
+    </group>
+</vector>
