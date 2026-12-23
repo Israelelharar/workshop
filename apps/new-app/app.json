@@ -1,0 +1,111 @@
+{
+  "expo": {
+    "name": "קול מפותח",
+    "slug": "new-app",
+    "scheme": "kolmefutach",
+    "version": "1.3.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#FFC72E",
+    "primaryColor": "#17120E",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "il.elharar.kolmefutach"
+    },
+    "android": {
+      "package": "il.elharar.kolmefutach",
+      "versionCode": 4,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFC72E",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "allowBackup": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-localization",
+        {
+          "supportsRTL": true,
+          "forcesRTL": true
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFC72E",
+          "dark": {
+            "backgroundColor": "#17120E",
+            "image": "./assets/images/splash-icon-dark.png"
+          }
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "המיקרופון משמש לבדיקה של השירה שלך. ההקלטות נשארות בטלפון.",
+          "recordAudioAndroid": true
+        }
+      ],
+      "expo-sqlite",
+      "expo-web-browser",
+      "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "color": "#17120E",
+          "icon": "./assets/images/notification.png"
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "PracticeWidget",
+              "displayName": "קול מפותח",
+              "description": "כמה תרגלת היום וכמה ימים ברצף",
+              "android": {
+                "minWidth": 180,
+                "minHeight": 80,
+                "targetCellWidth": 3,
+                "targetCellHeight": 1,
+                "resizeMode": "both"
+              }
+            }
+          ]
+        }
+      ],
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {}
+  }
+}

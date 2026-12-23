@@ -1,0 +1,21 @@
+# This repository is public. Nothing secret or personal goes in.
+.env
+.env.*
+!.env.example
+.keys/
+*.jks
+*.keystore
+*.pem
+*.p12
+*.p8
+*.key
+*.apk
+*.aab
+node_modules/
+dist/
+dist-web/
+.expo/
+.next/
+.vercel/
+.DS_Store
+*.log
