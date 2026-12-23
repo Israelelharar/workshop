@@ -67,7 +67,10 @@ class Prefs(context: Context) {
     var incognito get() = b("incognito", false); set(v) = sp.edit().putBoolean("incognito", v).apply()
     var lastLang get() = s("last_lang", "he"); set(v) = sp.edit().putString("last_lang", v).apply()
 
-    var voiceDisclosureAccepted get() = b("voice_ok", false); set(v) = sp.edit().putBoolean("voice_ok", v).apply()
+    /** The user was told once that speech goes through the phone's (online) speech service. */
+    var voiceToldOnline get() = b("voice_told", false); set(v) = sp.edit().putBoolean("voice_told", v).apply()
+    /** Languages the phone can't recognize by itself (found out by trying), as "he,en". */
+    var voiceOnline get() = s("voice_online", ""); set(v) = sp.edit().putString("voice_online", v).apply()
 
     var aiEnabled get() = b("ai_enabled", false); set(v) = sp.edit().putBoolean("ai_enabled", v).apply()
     var aiProvider get() = s("ai_provider", AiProvider.GEMINI); set(v) = sp.edit().putString("ai_provider", v).apply()

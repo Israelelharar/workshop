@@ -165,7 +165,7 @@ class MonkeyTest {
                 80 -> newField()
                 81 -> svc.onFinishInputView(true)
                 82 -> svc.onStartInputView(svc.testInfo, true)
-                83 -> svc.onVoiceError("x", needsOnline = r.nextBoolean())
+                83 -> { svc.startVoiceSnapshotForTest(); repeat(r.nextInt(3)) { svc.onPartial("שלום".take(it + 2)) }; if (r.nextBoolean()) svc.onVoiceError("x"); if (r.nextBoolean()) svc.onVoiceEnd() }
                 84 -> svc.onShiftLongPress()
                 85 -> svc.onGlideCancel()
                 86 -> svc.onEmoji("👍")

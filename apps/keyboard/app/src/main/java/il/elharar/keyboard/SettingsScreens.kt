@@ -473,12 +473,13 @@ class FeelScreen(a: SettingsActivity) : Screen(a, Cat.FEEL) {
             val granted = a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val v = VoiceInput(a, object : VoiceInput.Callback {
                 override fun onPartial(text: String) {}; override fun onFinal(text: String) {}
-                override fun onVoiceError(msg: String, needsOnline: Boolean) {}; override fun onVoiceEnd() {}
+                override fun onVoiceError(msg: String) {}; override fun onVoiceEnd() {}
             })
-            val b = block(null, "לוחצים על המיקרופון בסרגל העליון ומדברים. אין האזנה ברקע.", "מיקרופון")
+            val b = block(null, "לוחצים על המיקרופון בסרגל העליון ומדברים, והמילים נכתבות ישר בשיחה. אין האזנה ברקע.", "מיקרופון")
             b.addView(status(if (granted) "המיקרופון מאושר" else "צריך לאשר את המיקרופון", granted), top(12))
             if (!granted) b.addView(ui.button("אישור מיקרופון", Ui.Kind.PRIMARY, "mic") { a.requestMic() }, top(12))
-            note(if (v.onDevice) "הזיהוי נעשה בטלפון. ההקלטות לא נשלחות." else "בטלפון הזה אין זיהוי מקומי, ושירות הזיהוי שלו עשוי להשתמש באינטרנט.")
+            note(if (v.onDevice && prefs.voiceOnline.isEmpty()) "הזיהוי נעשה בטלפון כשהוא תומך בשפה. אחרת ההקלטה עוברת לשירות הדיבור של הטלפון, דרך האינטרנט."
+                else "ההקלטה עוברת לשירות הדיבור של הטלפון (בדרך כלל של Google), שעשוי להשתמש באינטרנט.")
         }
     }
 
@@ -548,7 +549,7 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
                 prefs.aiEnabled = on
             }
         }
-        body.addView(ui.text("נשלח רק כשלוחצים על פעולה, או בתרגום חי שהדלקת. בשדות סיסמה תמיד כבוי.", 13.5f, ui.sub).apply { setPaddingRelative(ui.dp(4), ui.dp(12), ui.dp(4), 0) })
+        body.addView(ui.text("נשלח רק כשלוחצים על פעולה, או בתרגום חי שהדלקת. \"שאל AI\" שולח גם מה שכתבת ושלחת באותה שיחה. בשדות סיסמה תמיד כבוי.", 13.5f, ui.sub).apply { setPaddingRelative(ui.dp(4), ui.dp(12), ui.dp(4), 0) })
 
         section("חיבור", null) {
             segment("ai_provider", when (provider) {

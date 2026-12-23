@@ -185,14 +185,24 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     // voice
     private var voice: VoiceInput? = null
-    private var voicePartial = ""
+    /** What was heard so far, as it stands in the field (it changes until the sentence ends). */
+    private var voiceShown = ""
+    /** The app made our unfinished words final: they are taken out by hand before the better version is written. */
+    private var voiceLoose = false
+    /** The microphone key was tapped before the microphone was allowed: when, and in which app. */
+    private var micWantedAt = 0L
+    private var micWantedIn = ""
     private var voiceSnapshot: Snapshot? = null
 
     // AI / tools
     private sealed class AiState {
         object Idle : AiState()
         class Loading(val action: AiAction) : AiState()
-        class Result(val action: AiAction, val text: String, val snap: Snapshot, val replaceField: Boolean, val warning: String? = null) : AiState()
+        class Result(val action: AiAction, val text: String, val snap: Snapshot, val replaceField: Boolean, val warning: String? = null,
+            /** The question, or the copied message that was answered (for "again"). */
+            val asked: String? = null, val note: String? = null) : AiState()
+        /** A reply to the last copied text: the user sees it before it is sent. */
+        class Confirm(val copied: String) : AiState()
         class Error(val msg: String, val retry: (() -> Unit)? = null) : AiState()
     }
     private var aiState: AiState = AiState.Idle
@@ -426,7 +436,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         if (key == "clips" || key?.startsWith("emoji_") == true || key?.startsWith("st_") == true || key == "tips_shown" ||
-            key == "last_lang" || key == "voice_ok" || key == "translate_ok_for") return
+            key == "last_lang" || key == "voice_told" || key == "voice_online" || key == "translate_ok_for") return
         if (key == "dict_version") { userDict.reload(); if (userDict.size() == 0) aims.clear(); return } // "forget everything" includes the aim
         // "bg_version" (a new photo was saved) falls through to applySettings below.
         if (key == "clip_history") updateClipWatcher()
@@ -459,13 +469,17 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             resetTranslate()
             aiSeq++; aiState = AiState.Idle // an answer still on its way belongs to the field that was left
             toolbarPinned = false
+            draft = ""
+            val chat = "${info?.packageName}/${info?.fieldId}"
+            if (chat != sentIn) { sentIn = chat; sent.clear() }
         }
-        stopVoice()
         val was = sensitive to fieldKind
         sensitive = FieldGate.isSensitive(info)
         fieldKind = FieldGate.fieldKind(info)
         // The same field goes on: the page, the language, caps lock and an open panel stay as the user left them.
         val fresh = !going || was != sensitive to fieldKind
+        if (fresh) stopVoice() else if (voiceShown.isNotEmpty()) voiceLoose = true
+        if (restarting && !sensitive) noticeSent() // many apps empty the field this way when a message is sent
         if (fresh) search = Search.NONE
         tip = null
         // A tip on every third opening only (the toolbar stays reachable the rest of the time), each tip once.
@@ -492,6 +506,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         updateAutoCap()
         refreshLatestShot(); watchShots(true)
         refreshStrip()
+        startWantedMic(info)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -529,6 +544,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     override fun onFinishInput() {
         super.onFinishInput()
         stopVoice()
+        main.removeCallbacks(draftRunnable); draft = ""; sent.clear() // the next field may be another chat
         resetTranslate()
         if (search == Search.TRANSLATE) search = Search.NONE
     }
@@ -544,6 +560,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         super.onUpdateSelection(oss, ose, nss, nse, cs, ce)
         // The app took our translation as final (sent it, or the user tapped elsewhere): start a new one.
         if (search == Search.TRANSLATE && transHasComposing && cs < 0 && ce < 0) resetTranslate()
+        if (voiceShown.isNotEmpty()) followVoice(nss, nse, cs, ce)
+        if (nss == 0 && nse == 0 && draft.isNotEmpty()) noticeSent()
         // Only the echo of the letter just typed: the strip already follows it. Reading the text again would make
         // the keyboard wait for the app twice on every key.
         val echo = nss == nse && nse == echoAt
@@ -642,6 +660,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }
         if (search != Search.NONE) { onSearchKey(key); return }
         if (ic == null) return
+        endVoice()
         when (key.code) {
             Codes.DELETE -> handleDelete(ic)
             Codes.ENTER -> handleEnter(ic)
@@ -660,6 +679,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (search == Search.TRANSLATE) { transBuf.append(text); onTransChanged(); return }
         if (search != Search.NONE) { searchBuf.append(text); refreshStrip(); onSearchChanged(); return }
         val ic = ic() ?: return
+        endVoice()
         handleText(ic, text)
     }
 
@@ -894,6 +914,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     override fun onDeleteSwipe(words: Int) = safe("delete-swipe") {
         val ic = ic() ?: return@safe
         if (swipeBefore == null) {
+            endVoice()
             swipeBefore = ic.getTextBeforeCursor(SWIPE_WINDOW, 0)?.toString() ?: ""
             swipeCursor = absoluteCursor(ic)
             swipeRestore = lastDeleted
@@ -915,6 +936,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
 
     override fun onDeleteSwipeEnd(commit: Boolean) = safe("delete-swipe-end") {
+        if (commit) deletedAt = SystemClock.uptimeMillis()
         val ic = ic()
         val before = swipeBefore
         if (ic != null && before != null) {
@@ -933,6 +955,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
 
     private fun handleDelete(ic: InputConnection) {
+        deletedAt = SystemClock.uptimeMillis()
         glideWord = null
         lastAutoSpace = false
         lastDeleted = null
@@ -979,6 +1002,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (search == Search.TRANSLATE) { ic()?.let { onTranslateKey(kb.layout.rows.flatMap { r -> r.keys }.firstOrNull { k -> k.code == Codes.DELETE } ?: return) }; return }
         if (search != Search.NONE) { if (searchBuf.isNotEmpty()) { searchBuf.setLength(searchBuf.length - 1); refreshStrip(); onSearchChanged() }; return }
         val ic = ic() ?: return
+        endVoice()
+        deletedAt = SystemClock.uptimeMillis()
         if (count < KeyboardView.WORD_DELETE_AFTER) { handleDelete(ic); return }
         // Held long: delete whole words.
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
@@ -994,6 +1019,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
 
     private fun handleEnter(ic: InputConnection, learn: Boolean = true) {
+        rememberDraft() // Enter may send it
         clearTransient()
         typedWord = ""; resetTaps()
         if (learn) learnBeforeCursor(ic)
@@ -1015,6 +1041,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     override fun onCursorDrag(steps: Int) = safe("cursor") { onCursorDragImpl(steps) }
 
     private fun onCursorDragImpl(steps: Int) {
+        endVoice()
         val code = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
         repeat(minOf(kotlin.math.abs(steps), 20)) { sendKey(code) }
         clearTransient()
@@ -1054,6 +1081,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     override fun onGlide(points: List<PointF>) {
         glideSession++
         if (page != Page.ALPHA || (search != Search.NONE && search != Search.TRANSLATE)) return
+        endVoice()
         val centers = kb.keyCenters()
         val kw = kb.keyWidthPx()
         val lex = suggester.lexicon(lang)
@@ -1107,7 +1135,37 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     // ---------------- suggestions & strip ----------------
 
-    private val refreshRunnable = Runnable { refreshStrip() }
+    private val refreshRunnable = Runnable {
+        refreshStrip()
+        main.removeCallbacks(draftRunnable)
+        if (remembersSent()) main.postDelayed(draftRunnable, DRAFT_PAUSE_MS)
+    }
+
+    // ---- what the user wrote in this chat, for "ask AI": only in memory, only while the field is open, only if the AI is on ----
+    private val sent = ArrayDeque<String>()
+    private var sentIn = ""
+    private var draft = ""
+    private var deletedAt = -10_000L // long ago
+    private val draftRunnable = Runnable { safe("draft") { rememberDraft() } }
+    private fun remembersSent() = !sensitive && !prefs.incognito && ai.isReady()
+
+    /** Reads the message in a pause of the typing, so that it is known once the app sends it and empties the field. */
+    private fun rememberDraft() {
+        if (!remembersSent()) { draft = ""; sent.clear(); return }
+        val now = readField()?.let { it.before + it.selected + it.after } ?: return
+        if (now.isEmpty()) noticeSent() else draft = now
+    }
+
+    /** The field is empty and the user did not delete the text: it was sent. */
+    private fun noticeSent() {
+        if (draft.isBlank()) return
+        val ic = ic() ?: return
+        if (ic.getTextBeforeCursor(1, 0)?.isEmpty() != true || !ic.getTextAfterCursor(1, 0).isNullOrEmpty()) return
+        val t = draft.trim(); draft = ""
+        if (!remembersSent() || SystemClock.uptimeMillis() - deletedAt < 600) return
+        sent.addLast(t.take(1500))
+        while (sent.size > MAX_SENT || sent.sumOf { it.length } > MAX_FIELD) sent.removeFirst()
+    }
     private fun scheduleRefresh() { main.removeCallbacks(refreshRunnable); main.postDelayed(refreshRunnable, 15) }
 
     /** True while the current one-shot shift was switched on by auto-capitalization (not by the user). */
@@ -1167,7 +1225,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             }
             search == Search.AI_ASK -> {
                 items += BarItem(icon = "close", style = BarStyle.ICON) { closeSearch(); showContent(Content.TOOLS) }
-                items += BarItem(searchBuf.toString(), "ask", BarStyle.FIELD, weight = 1f, hint = "מה לשאול?")
+                items += BarItem(searchBuf.toString(), "ask", BarStyle.FIELD, weight = 1f, hint = if (askSees) "שאלה · גם מה שכתבת יישלח" else "מה לשאול?")
                 items += BarItem("שאל", "send", BarStyle.CHIP_ACCENT) { submitAsk() }
             }
             niqqudBar && contentMode == Content.KEYS -> {
@@ -1175,15 +1233,10 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 items += BarItem("אוטומטי", "wand", BarStyle.CHIP_ACCENT) { autoNiqqud() }
                 for ((mark, name) in NIQQUD) items += BarItem(niqqudSample(mark), style = BarStyle.WORD, say = name) { ic()?.commitText(mark, 1); afterEdit() }
             }
-            voiceOfferOnline && contentMode == Content.KEYS -> {
-                items += BarItem(icon = "close", style = BarStyle.ICON) { voiceOfferOnline = false; refreshStrip() }
-                items += BarItem("הזיהוי המקומי לא תומך בשפה · נסה בזיהוי הרגיל (דרך האינטרנט)", "mic", BarStyle.CHIP_ACCENT, weight = 1f) {
-                    voiceOfferOnline = false; voiceOnlineOk = true; onMicTap()
-                }
-            }
             voice?.listening == true -> {
-                items += BarItem(voicePartial.ifEmpty { "דברו עכשיו…" }, style = BarStyle.WORD, weight = 1f)
-                items += BarItem("מקשיב · עצירה", "mic", BarStyle.CHIP_DANGER, say = "המיקרופון מקשיב. לחיצה עוצרת") { voice?.finish(); voicePartial = ""; refreshStrip() }
+                // The words themselves are written in the field, where they will stay.
+                items += BarItem(if (voiceShown.isEmpty()) "דברו עכשיו…" else "נכתב בשדה…", style = BarStyle.WORD, weight = 1f)
+                items += BarItem("מקשיב · עצירה", "mic", BarStyle.CHIP_DANGER, say = "המיקרופון מקשיב. לחיצה עוצרת") { voice?.finish(); refreshStrip() }
             }
             contentMode != Content.KEYS -> items += toolbarItems(active = contentMode)
             fontSendOn && !sensitive && theme.hasDecorativeFont -> {
@@ -1402,7 +1455,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             lastClipText = try { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.takeIf { it.uri == null || it.text != null }?.coerceToText(this)?.toString() } catch (_: Exception) { null }
         }
         val t = lastClipText ?: return null
-        return if (t.isBlank() || t.length > 5000) null else ts to t
+        return if (t.isBlank() || t.length > 5000 || Secrets.inText(t)) null else ts to t
     }
 
     /** The copying app (a password manager) marked it as a secret: never shown, saved or sent; only pasted by a tap. */
@@ -1486,6 +1539,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     private fun showContent(c: Content) {
         if (root == null) return
+        if (c != Content.KEYS) endVoice()
         val changed = contentMode != c
         contentMode = c
         if (c != Content.CLIP) clipFilter = ""
@@ -1574,9 +1628,10 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             btn = if (all.size > SEARCH_CLIPS_FROM) PanelEl.Btn("חיפוש", "search", look = PanelEl.Look.LINK) { openClipSearch() } else null)
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clipImage = clipboardImage()
-        val secret = try { secret(cm.primaryClipDescription) } catch (_: Exception) { false }
+        val marked = try { secret(cm.primaryClipDescription) } catch (_: Exception) { false }
         val current = if (clipImage != null) null else
             try { cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.takeIf { it.uri == null || it.text != null }?.coerceToText(this)?.toString() } catch (_: Exception) { null }
+        val secret = marked || current != null && Secrets.inText(current)
         // Pictures: a copied image, and recent screenshots (only when turned on).
         val pics = ArrayList<Shot>()
         clipImage?.let { pics += it }
@@ -1756,7 +1811,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }
         low("סמן הכל", "selectall") { ic()?.performContextMenuAction(android.R.id.selectAll); selecting = false; scheduleRefresh(); rebuildPanel() }
         low("העתק", "copy", dim = none) { hintSelect(); ic()?.performContextMenuAction(android.R.id.copy) }
-        low("גזור", "cut", dim = none) { hintSelect(); if (!sensitive) ic()?.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }?.let { undo.recordDelete(it, false) }; ic()?.performContextMenuAction(android.R.id.cut); afterEdit() }
+        low("גזור", "cut", dim = none) { hintSelect(); if (!sensitive) ic()?.getSelectedText(0)?.toString()?.takeIf { it.isNotEmpty() }?.let { undo.recordDelete(it, false) }; ic()?.performContextMenuAction(android.R.id.cut); deletedAt = SystemClock.uptimeMillis(); afterEdit() }
         low("הדבק", "paste") { ic()?.performContextMenuAction(android.R.id.paste); afterEdit() }
         low("מחק", "delete", rep = true) { ic()?.let { handleDelete(it) } }
         low("שחזר", "undo", dim = !undo.canUndo()) { doUndo() }
@@ -1802,10 +1857,19 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 l += PanelEl.Title(st.action.label + " · תצוגה מקדימה", aiIcon(st.action))
                 st.warning?.let { l += PanelEl.Body("⚠ $it", tone = PanelEl.Tone.WARN) }
                 l += PanelEl.Body(st.text, boxed = true, tone = PanelEl.Tone.RESULT)
+                st.note?.let { l += PanelEl.Body(it, tone = PanelEl.Tone.NOTE) }
                 l += PanelEl.Btn(if (st.replaceField) "החל על הטקסט" else "הכנס", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAiResult(st) }
                 l += PanelEl.Btn("העתק", "copy", footer = true) { copyText(st.text) }
-                l += PanelEl.Btn("נסה שוב", "retry", footer = true) { runAi(st.action, if (st.action == AiAction.ASK) st.snap.selected else null) }
+                l += PanelEl.Btn("נסה שוב", "retry", footer = true) { runAi(st.action, st.asked) }
                 l += PanelEl.Btn("סגור", "close", footer = true) { aiState = AiState.Idle; rebuildPanel() }
+                return l
+            }
+            is AiState.Confirm -> {
+                l += PanelEl.Title("להציע תשובה להודעה הזו?", aiIcon(AiAction.REPLY))
+                l += PanelEl.Body(st.copied.trim().let { if (it.length > 500) it.take(500) + "…" else it }, boxed = true)
+                l += PanelEl.Body("זה הטקסט האחרון שהעתקת. הוא יישלח אל ${ai.providerName()} רק אם תאשר.", tone = PanelEl.Tone.NOTE)
+                l += PanelEl.Btn("כן, הצע תשובה", "done", BarStyle.CHIP_ACCENT, footer = true) { runAi(AiAction.REPLY, st.copied) }
+                l += PanelEl.Btn("ביטול", "close", footer = true) { aiState = AiState.Idle; rebuildPanel() }
                 return l
             }
             is AiState.Error -> {
@@ -1979,59 +2043,117 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     // ---------------- voice ----------------
 
+    /** One tap on the microphone starts listening at once; what is heard is written straight into the field. */
     private fun onMicTap() {
         if (voice?.listening == true) { voice?.finish(); refreshStrip(); return }
         if (sensitive) { toast("המיקרופון כבוי בשדה הזה"); return }
         val v = voice ?: VoiceInput(this, this).also { voice = it }
         if (!v.available()) { toast("אין במכשיר שירות זיהוי דיבור"); return }
-        if (!prefs.voiceDisclosureAccepted) {
-            disclosureTitle = "הקלדה קולית"
-            disclosureText = (if (v.onDevice) "הזיהוי ייעשה במכשיר עצמו, בלי לשלוח הקלטה לאינטרנט. "
-            else "במכשיר הזה אין זיהוי מקומי, ולכן שירות הזיהוי של המכשיר (בדרך כלל של Google) עשוי לשלוח את ההקלטה לשרת שלו. ") +
-                "המיקרופון פועל רק אחרי לחיצה, ויש פס אדום כל זמן שהוא מקשיב. לחיצה על הפס עוצרת."
-            pendingDisclosure = { prefs.voiceDisclosureAccepted = true; onMicTap() }
-            showContent(Content.DISCLOSURE)
-            return
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            toast("צריך לאשר מיקרופון פעם אחת בהגדרות המקלדת")
+            micWantedAt = SystemClock.uptimeMillis(); micWantedIn = editorInfo()?.packageName ?: ""
             openSettings("mic")
             return
         }
-        voiceSnapshot = readField()
-        voicePartial = ""
+        if (search == Search.TRANSLATE) closeTranslate() else { search = Search.NONE; searchBuf.setLength(0) }
         if (contentMode != Content.KEYS) showContent(Content.KEYS)
-        voiceOfferOnline = false
-        v.start(lang, allowOnline = voiceOnlineOk)
+        clearTransient()
+        voiceSnapshot = readField(); voiceShown = ""; voiceLoose = false
+        val online = lang in prefs.voiceOnline.split(',')
+        if (online || !v.onDevice) tellOnline()
+        v.start(lang, online)
         refreshStrip()
     }
 
+    /** Back in the chat after allowing the microphone: go on with what the user tapped. */
+    private fun startWantedMic(info: EditorInfo?) {
+        if (micWantedAt == 0L || info?.packageName == packageName) return
+        val go = SystemClock.uptimeMillis() - micWantedAt < 30_000 && info?.packageName == micWantedIn
+        micWantedAt = 0L
+        if (go && !sensitive && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onMicTap()
+    }
+
+    private fun tellOnline() {
+        if (prefs.voiceToldOnline) return
+        prefs.voiceToldOnline = true
+        toast("הדיבור מזוהה בשירות הדיבור של הטלפון, דרך האינטרנט")
+    }
+
+    override fun onVoiceOnline(lang: String) {
+        prefs.voiceOnline = (prefs.voiceOnline.split(',') + lang).filter { it.isNotEmpty() }.distinct().joinToString(",")
+        tellOnline()
+    }
+
+    /** Stops listening. What is already written in the field stays there. */
     private fun stopVoice() {
         voice?.stop() // also after it finished: a recognizer that is not released stays connected
-        voicePartial = ""
+        keepVoiceText()
         voiceSnapshot = null
     }
 
-    override fun onPartial(text: String) { voicePartial = text; refreshStrip() }
+    /** The user goes on by hand (types, deletes, opens a panel) while the microphone listens. */
+    private fun endVoice() {
+        if (voiceSnapshot == null) return
+        val was = voice?.listening == true
+        stopVoice()
+        if (was) scheduleRefresh()
+    }
 
-    override fun onFinal(text: String) {
-        val snap = voiceSnapshot
-        voiceSnapshot = null
-        if (snap == null || sensitive || !sameField(snap)) { toast("הטקסט בשדה השתנה בזמן ההאזנה - התוצאה לא הוכנסה"); return }
-        val ic = ic() ?: return
-        val needSpace = snap.before.isNotEmpty() && !snap.before.last().isWhitespace()
-        ic.commitText((if (needSpace) " " else "") + text, 1)
+    private fun keepVoiceText() {
+        if (voiceShown.isEmpty()) return
+        if (!voiceLoose) ic()?.finishComposingText()
+        voiceSnapshot?.let { if (it.epoch == epoch) undo.recordReplace(it.selected, voiceShown) }
+        voiceShown = ""; voiceLoose = false
+    }
+
+    private fun voiceStillThere(s: Snapshot): Boolean {
+        val now = readField() ?: return false
+        return s.epoch == epoch && now.selected.isEmpty() && now.after == s.after && now.before.endsWith(voiceShown)
+    }
+
+    /** The app reports the cursor while our words are in the field: were they sent, or did the user tap elsewhere? */
+    private fun followVoice(start: Int, end: Int, cs: Int, ce: Int) {
+        if (cs >= 0 && ce >= 0) { if (start != end || end != ce) endVoice(); return }
+        val s = voiceSnapshot ?: return
+        if (voiceStillThere(s)) voiceLoose = true
+        else { voiceShown = ""; voiceLoose = false; endVoice() }
+    }
+
+    /** Writes what was heard in place of what was written before. False if the field is not as we left it. */
+    private fun writeVoice(text: String, last: Boolean): Boolean {
+        val s = voiceSnapshot ?: return false
+        if (sensitive || search != Search.NONE) return false
+        val ic = ic() ?: return false
+        if (!(if (voiceShown.isEmpty()) sameField(s) else voiceStillThere(s))) return false
+        val out = (if (s.before.isNotEmpty() && !s.before.last().isWhitespace()) " " else "") + text
+        ic.beginBatchEdit()
+        // (Deleting skips composing text, so it must not be composing any more.)
+        if (voiceLoose && voiceShown.isNotEmpty()) { ic.finishComposingText(); ic.deleteSurroundingText(voiceShown.length, 0) }
+        if (last) ic.commitText(out, 1) else ic.setComposingText(out, 1)
+        ic.endBatchEdit()
+        voiceLoose = false
+        voiceShown = out
+        return true
+    }
+
+    override fun onPartial(text: String): Unit = safe("voice") {
+        if (text.isBlank() || voiceSnapshot == null) return@safe
+        if (!writeVoice(text, last = false)) { endVoice(); return@safe } // the field changed: it is not ours any more
+        refreshStrip()
+    }
+
+    override fun onFinal(text: String): Unit = safe("voice") {
+        val s = voiceSnapshot ?: return@safe
+        if (writeVoice(text, last = true)) undo.recordReplace(s.selected, voiceShown)
+        else toast("הטקסט בשדה השתנה בזמן ההאזנה - התוצאה לא הוכנסה")
+        voiceShown = ""; voiceLoose = false; voiceSnapshot = null
         afterEdit()
     }
 
-    /** The user agreed (this session) to use the regular recognizer when on-device can't do the language. */
-    private var voiceOnlineOk = false
-    private var voiceOfferOnline = false
-
-    override fun onVoiceError(msg: String, needsOnline: Boolean) {
-        if (needsOnline) { voiceOfferOnline = true; refreshStrip() } else toast(msg)
+    override fun onVoiceError(msg: String) { if (voiceShown.isEmpty()) toast(msg) } // else: what was heard is there
+    override fun onVoiceEnd() {
+        keepVoiceText(); voiceSnapshot = null
+        refreshStrip()
     }
-    override fun onVoiceEnd() { voicePartial = ""; refreshStrip() }
 
     // ---------------- AI ----------------
 
@@ -2042,26 +2164,41 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val snap = readField() ?: return
         var input = if (snap.selected.isNotEmpty()) snap.selected else snap.before + snap.after
         var replaceField = action.replaces
-        if (action == AiAction.ASK) { input = question ?: return; replaceField = false }
-        if (action == AiAction.REPLY && input.isBlank()) {
+        var note: String? = null
+        if (action == AiAction.ASK) {
+            // Together with what the user wrote here; a message with a key or password in it stays out.
+            val mine = sent.filter { !Secrets.inText(it) }
+            val written = input.isNotBlank() && !Secrets.inText(snap.before + snap.selected + snap.after)
+            input = ai.askMessage(question ?: return, mine, if (written) snap.before + snap.selected + snap.after else "", if (written) snap.selected else "")
+            val saw = listOfNotNull("הטקסט שבשדה".takeIf { written }, when (mine.size) { 0 -> null; 1 -> "הודעה אחת ששלחת"; else -> "${mine.size} הודעות ששלחת" })
+            if (saw.isNotEmpty()) note = "נשלח עם השאלה: " + saw.joinToString(", ")
+            replaceField = false
+        } else if (action == AiAction.REPLY && question != null) {
+            replaceField = input.isBlank(); input = question // the copied message, seen and approved
+        } else if (action == AiAction.REPLY && input.isBlank()) {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            input = try { if (secret(cm.primaryClipDescription)) "" else cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: "" } catch (_: Exception) { "" }
-            if (input.isBlank()) { aiState = AiState.Error("כדי להציע תשובה: העתק את ההודעה שקיבלת, או כתוב אותה בשדה."); showContent(Content.TOOLS); return }
-            replaceField = true
+            var hidden = false
+            input = try { if (secret(cm.primaryClipDescription)) { hidden = true; "" } else cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: "" } catch (_: Exception) { "" }
+            // The last copied text can be anything, also a password: nothing is sent before the user sees it.
+            aiState = when {
+                hidden || Secrets.inText(input) -> AiState.Error("הטקסט האחרון שהעתקת נראה כמו מפתח או סיסמה, ולכן לא נשלח. העתק את ההודעה שקיבלת ונסה שוב.")
+                input.isBlank() -> AiState.Error("כדי להציע תשובה: העתק את ההודעה שקיבלת, או כתוב אותה בשדה.")
+                else -> AiState.Confirm(input)
+            }
+            showContent(Content.TOOLS); return
         }
         if (input.isBlank()) { aiState = AiState.Error("אין טקסט בשדה. כתוב משהו או סמן טקסט ונסה שוב."); showContent(Content.TOOLS); return }
         val seq = ++aiSeq
         aiState = AiState.Loading(action)
         showContent(Content.TOOLS)
-        val askSnap = if (action == AiAction.ASK) snap.copy(selected = question ?: "") else snap
-        ai.run(ai.systemPrompt(action), input, aiAllowed(epoch)) { out, err ->
+        ai.run(if (action == AiAction.ASK) ai.askPrompt() else ai.systemPrompt(action), input, aiAllowed(epoch)) { out, err ->
             if (seq != aiSeq) return@run
             ai.takeNotice()?.let { toast(it) }
             val res = if (out != null && action.replaces && action != AiAction.REPLY) TextTools.withEdgesOf(input, out) else out
             // Automatic niqqud must only add marks: say so if the model changed letters or words.
             val warn = if (action == AiAction.NIQQUD && res != null &&
                 TranslateLangs.withoutNiqqud(res).trim() != TranslateLangs.withoutNiqqud(input).trim()) "שים לב: הבינה המלאכותית שינתה גם אותיות או מילים. בדוק לפני שמחילים." else null
-            aiState = if (res != null && res.isNotBlank()) AiState.Result(action, res, askSnap, replaceField, warn) else AiState.Error(err ?: "לא התקבלה תשובה", retry = { runAi(action, question) })
+            aiState = if (res != null && res.isNotBlank()) AiState.Result(action, res, snap, replaceField, warn, question, note) else AiState.Error(err ?: "לא התקבלה תשובה", retry = { runAi(action, question) })
             if (contentMode == Content.TOOLS) { panel.setContent(toolsPanel()); panel.enter() }
         }
     }
@@ -2085,7 +2222,11 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         showContent(Content.KEYS)
     }
 
+    /** Something the user wrote will go along with the question (said in the box itself). */
+    private var askSees = false
+
     private fun openAsk() {
+        askSees = sent.isNotEmpty() || readField()?.let { (it.before + it.selected + it.after).isNotBlank() } == true
         search = Search.AI_ASK; searchBuf.setLength(0)
         if (page != Page.ALPHA) page = Page.ALPHA
         showContent(Content.KEYS)
@@ -2334,6 +2475,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     companion object {
         const val MAX_FIELD = 4000
+        const val MAX_SENT = 20
+        const val DRAFT_PAUSE_MS = 200L
         const val TOUCH_SIGMA = 0.25
         const val TOUCH_ALPHA = 0.3
         /** How far into the number row / the delete key (rows / key widths) a touch still counts as the letter next to it, mid-word. */

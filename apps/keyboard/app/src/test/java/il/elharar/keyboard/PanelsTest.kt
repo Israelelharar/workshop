@@ -180,6 +180,25 @@ class PanelRenderTest {
         for (b in svc.panelForTest().elementsForTest().filterIsInstance<PanelEl.Btn>()) assertTrue(b.label, svc.panelForTest().rectForTest(b)!!.height() > 24 * 3)
     }
 
+    /** A copied message is shown with who gets it; a key is not shown at all; an answer says what was sent with the question. */
+    @Test fun askingAndReplying() {
+        for (t in listOf("dark", "light", "aurora")) FakeAiServer().use { srv ->
+            start(t) { putBoolean("ai_enabled", true).putString("ai_provider", AiProvider.CLAUDE) }
+            srv.reply = """{"candidates":[{"content":{"parts":[{"text":"הודעה חמה ומרגשת. אפשר לקצר קצת."}]}}]}"""
+            Prefs(app).aiProvider = AiProvider.GEMINI; svc.aiForTest().testKey = "k"; svc.aiForTest().geminiBase = srv.base
+            fun btn(l: String) = svc.panelForTest().elementsForTest().filterIsInstance<PanelEl.Btn>().first { it.label == l }.let { it.action(); idle() }
+            val cm = app.getSystemService(android.content.ClipboardManager::class.java)
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("t", "היי, מתי אתה מגיע היום? כדאי להביא גם שתייה"))
+            svc.openToolsForTest(); btn("הצע תשובה"); render("ask_confirm_$t"); btn("ביטול")
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("t", "sk-ant-api03-abcdefgh12345")); btn("הצע תשובה"); render("ask_key_$t"); btn("סגור")
+            ic.commitText("אני בדרך", 1); btn("שאל AI"); render("ask_box_$t")
+            svc.onText("מה דעתך"); svc.onKey(svc.keyboardForTest().layout.rows.flatMap { it.keys }.first { it.code == Codes.ENTER })
+            val end = System.currentTimeMillis() + 5000
+            while (System.currentTimeMillis() < end && svc.panelForTest().elementsForTest().none { it is PanelEl.Btn && it.label == "העתק" }) { idle(50); Thread.sleep(10) }
+            render("ask_answer_$t"); assertTrue(svc.panelForTest().elementsForTest().any { it is PanelEl.Body && it.text == "נשלח עם השאלה: הטקסט שבשדה" })
+        }
+    }
+
     @Test fun strips() {
         for (t in listOf("dark", "light", "jerusalem", "citrus", "mosaic", "sea")) {
             val th = Themes.byId(app, t)
@@ -191,7 +210,8 @@ class PanelRenderTest {
                 listOf(BarItem(icon = "close", style = BarStyle.ICON), BarItem("לאנגלית", style = BarStyle.CHIP_ACCENT), BarItem("שלום, מה שלומך היום", "translate", BarStyle.FIELD, weight = 1f, busy = true)),
                 listOf(BarItem(icon = "close", style = BarStyle.ICON), BarItem("לאנגלית", style = BarStyle.CHIP_ACCENT), BarItem("", "translate", BarStyle.FIELD, weight = 1f, hint = "כתבו כאן - התרגום נכנס לשיחה")),
                 listOf(BarItem(icon = "close", style = BarStyle.ICON), BarItem("לעברית", style = BarStyle.CHIP_ACCENT), BarItem("⚠ הגעת למכסה, ננסה שוב", "translate", BarStyle.FIELD, weight = 1f)),
-                listOf(BarItem("מה קורה היום בערב", weight = 1f), BarItem("מקשיב · עצירה", "mic", BarStyle.CHIP_DANGER)),
+                listOf(BarItem("נכתב בשדה…", weight = 1f), BarItem("מקשיב · עצירה", "mic", BarStyle.CHIP_DANGER)),
+                listOf(BarItem(icon = "close", style = BarStyle.ICON), BarItem("", "ask", BarStyle.FIELD, weight = 1f, hint = "שאלה · גם מה שכתבת יישלח"), BarItem("שאל", "send", BarStyle.CHIP_ACCENT)),
                 listOf(BarItem(icon = "grid", style = BarStyle.ICON), BarItem("הדבק: פגישה ביום שלישי בעשר", "clipboard", BarStyle.CHIP, weight = 1f)),
                 listOf(BarItem(icon = "close", style = BarStyle.ICON), BarItem("אוטומטי", "wand", BarStyle.CHIP_ACCENT)) + MyKeyboardService.NIQQUD.map { BarItem(MyKeyboardService.niqqudSample(it.first)) },
             )

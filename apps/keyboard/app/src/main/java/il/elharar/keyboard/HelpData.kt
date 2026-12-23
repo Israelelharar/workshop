@@ -3,10 +3,10 @@ package il.elharar.keyboard
 /** The longer texts of the settings app: what's new, the guide, the on-phone checklist and credits. */
 object HelpData {
     val WHATS_NEW = listOf(
-        "הקלדה מהירה מדויקת יותר, גם ליד מקש הרווח",
-        "לחיצה ארוכה מקלידה תמיד את הסימן שבפינת המקש",
-        "חיפוש אימוג'י בעברית מוצא הרבה יותר",
-        "תרגום חי בטוח יותר, עם פחות בקשות לספק",
+        "הקלטה: מה שאומרים נכתב ישר בשיחה, תוך כדי דיבור",
+        "לחיצה אחת על המיקרופון מתחילה להקליט, בלי מסך נוסף",
+        "שאל AI רואה גם את מה שכתבת ושלחת באותה שיחה",
+        "מפתחות API לא נשלחים לבינה המלאכותית, ותשובה להודעה שהועתקה דורשת אישור",
     )
 
     /** icon ([Glyphs] / [Icons] name), title, one line. */

@@ -206,7 +206,7 @@ class SettingsActivity : Activity() {
         }
         commitFields(); stack.clear(); Frame(cat).let { stack += it; show(it, 0) }
         if (key != null) screen.jump(key)
-        if (s == "mic") requestMic()
+        if (s == "mic") { micFromKeyboard = true; requestMic() }
     }
 
     override fun onWindowFocusChanged(has: Boolean) {
@@ -245,6 +245,8 @@ class SettingsActivity : Activity() {
     fun openImeList() = try { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) } catch (_: Exception) { toast("הגדרות הטלפון > ניהול כללי > רשימת מקלדות") }
     fun showImePicker() = (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
 
+    /** The keyboard's microphone key opened this screen. */
+    private var micFromKeyboard = false
     fun requestMic() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
@@ -285,7 +287,11 @@ class SettingsActivity : Activity() {
         if (grantResults.isEmpty()) return // the question went away without an answer (the phone was turned)
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
-            REQ_MIC -> if (granted) toast("המיקרופון אושר. אפשר לחזור למקלדת וללחוץ 🎤")
+            REQ_MIC -> {
+                if (granted && micFromKeyboard) { finish(); return } // straight back to the chat, where the keyboard starts listening
+                if (granted) toast("המיקרופון אושר. אפשר לחזור למקלדת וללחוץ 🎤")
+                micFromKeyboard = false
+            }
             REQ_PHOTOS -> {
                 prefs.clipScreenshots = granted
                 toast(if (granted) "צילומי מסך יופיעו בלוח ההעתקה של המקלדת"

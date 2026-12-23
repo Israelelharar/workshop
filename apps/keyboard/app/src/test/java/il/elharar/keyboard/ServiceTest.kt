@@ -162,12 +162,6 @@ class ServiceTest {
         assertEquals("he", kb.layout.lang)
     }
 
-    @Test fun voiceOffersRegularRecognizerWhenOnDeviceLacksHebrew() {
-        start()
-        svc.onVoiceError("x", needsOnline = true); idle()
-        assertTrue(strip().any { it.label.contains("נסה בזיהוי הרגיל") })
-    }
-
     @Test fun rashiModeShowsLivePreviewAndSendsAsImage() {
         start(prefs = { it.themeId = "rashi" }, mimes = arrayOf("image/*"))
         assertTrue(svc.fontSendOnForTest())

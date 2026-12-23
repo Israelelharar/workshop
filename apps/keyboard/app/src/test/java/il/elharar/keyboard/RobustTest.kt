@@ -215,7 +215,7 @@ class RobustTest {
         val v = VoiceInput(app, object : VoiceInput.Callback {
             override fun onPartial(text: String) {}
             override fun onFinal(text: String) {}
-            override fun onVoiceError(msg: String, needsOnline: Boolean) {}
+            override fun onVoiceError(msg: String) {}
             override fun onVoiceEnd() { ended++ }
         })
         start()

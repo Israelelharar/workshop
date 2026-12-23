@@ -25,6 +25,19 @@ import java.io.File
 import java.io.FileOutputStream
 
 /** Opt-in clipboard history (max 20). Pinned items stay at the top and are never pushed out. */
+/** Keys and tokens that must never leave the phone, be kept or be shown, wherever they were copied from. */
+object Secrets {
+    /** The public starts of known keys: Claude, OpenAI, Groq, Google, GitHub, Slack, AWS; signed tokens; key files. */
+    private val KNOWN = Regex("(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_-]{8,}|AQ\\.[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\\w{16,}|" +
+        "xox[abprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})|-----BEGIN [A-Z ]*PRIVATE KEY")
+    private val TOKEN = Regex("[A-Za-z0-9_+/=-]{24,}")
+    private val SPACES = Regex("\\s+")
+
+    /** True if [text] holds something that looks like a key: a known kind, or a long random mix of big and small letters and digits. */
+    fun inText(text: String): Boolean = KNOWN.containsMatchIn(text) || text.split(SPACES).any { w ->
+        TOKEN.matches(w) && w.any { it.isDigit() } && w.any { it.isUpperCase() } && w.any { it.isLowerCase() } }
+}
+
 class ClipHistory(private val prefs: Prefs) {
     data class Clip(val text: String, val pinned: Boolean)
 
@@ -35,7 +48,7 @@ class ClipHistory(private val prefs: Prefs) {
 
     fun add(text: String) {
         if (text.isBlank() || text.length > 5000) return
-        if (AiProvider.ofKey(text.trim()) != null) return // an API key on its way to our settings: a secret, kept only encrypted
+        if (Secrets.inText(text)) return // an API key on its way to our settings: a secret, kept only encrypted
         val l = all().toMutableList()
         val existing = l.firstOrNull { it.text == text }
         l.removeAll { it.text == text }
@@ -121,11 +134,14 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
     interface Callback {
         fun onPartial(text: String)
         fun onFinal(text: String)
-        /** [needsOnline]: on-device recognition can't do this language; the regular recognizer might. */
-        fun onVoiceError(msg: String, needsOnline: Boolean = false)
+        fun onVoiceError(msg: String)
+        /** The phone itself can't recognize [lang]; the phone's regular speech service took over by itself. */
+        fun onVoiceOnline(lang: String) {}
         fun onVoiceEnd()
     }
 
+    /** Errors that another recognizer would not solve: silence, no permission, no sound. */
+    private val OWN_ERRORS = intArrayOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS, SpeechRecognizer.ERROR_AUDIO)
     private var rec: SpeechRecognizer? = null
     var listening = false; private set
 
@@ -135,10 +151,12 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
     /** Currently using the on-device recognizer. */
     var usingOnDevice = false; private set
 
-    /** @param allowOnline use the regular (possibly network) recognizer even if on-device exists - only after the user chose it. */
-    fun start(lang: String, allowOnline: Boolean = false) {
+    /** @param online go straight to the regular (possibly network) recognizer: the phone itself is known not to do [lang]. */
+    fun start(lang: String, online: Boolean = false) {
         stop()
-        usingOnDevice = onDevice && !allowOnline && Build.VERSION.SDK_INT >= 31
+        val regular = SpeechRecognizer.isRecognitionAvailable(context)
+        usingOnDevice = onDevice && !(online && regular) && Build.VERSION.SDK_INT >= 31
+        var heard = false
         val r = if (usingOnDevice && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
         else SpeechRecognizer.createSpeechRecognizer(context)
         rec = r
@@ -150,19 +168,25 @@ class VoiceInput(private val context: Context, private val cb: Callback) {
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onPartialResults(b: Bundle?) {
+                if (rec !== r) return // stopped meanwhile
+                heard = true
                 b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { cb.onPartial(it) }
             }
             override fun onResults(b: Bundle?) {
+                if (rec !== r) return
                 val t = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 listening = false
                 if (!t.isNullOrBlank()) cb.onFinal(t)
                 cb.onVoiceEnd()
             }
             override fun onError(error: Int) {
+                if (rec !== r) return
                 listening = false
                 val langMissing = Build.VERSION.SDK_INT >= 31 && (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
-                if (langMissing && usingOnDevice) {
-                    cb.onVoiceError("הזיהוי המקומי בטלפון לא תומך בשפה הזו", needsOnline = true); cb.onVoiceEnd(); return
+                // The phone's own recognizer gave up before hearing anything: go on with the regular one, without another tap.
+                if (usingOnDevice && regular && !heard && error !in OWN_ERRORS) {
+                    if (langMissing) cb.onVoiceOnline(lang)
+                    start(lang, online = true); return
                 }
                 cb.onVoiceError(when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "לא נקלט דיבור"
