@@ -10,8 +10,10 @@ on:
       aspect: { description: 'tall (the film, 1080x1920) or wide (website on a computer, 1920x1080)', default: 'tall' }
       result: { description: 'film = mp4 with words and sound, web = pictures for a scroll opening', default: 'film' }
       machines: { description: 'How many machines, up to 20', default: '10' }
+      from_run: { description: 'Number of an earlier run: joins its pictures again and draws nothing (they are kept 3 days or more)', default: '' }
 permissions:
   contents: read
+  actions: read
 env:
   FPS: '${{ inputs.fps }}'
   ASPECT: '${{ inputs.aspect }}'
@@ -19,6 +21,7 @@ env:
   BLENDER_SHA: dcdc3eca6c9825bb35a8033b689c053f3cb5a9b0cd2a61b2eac2a49436b4ad3d
 jobs:
   split:
+    if: inputs.from_run == ''
     runs-on: ubuntu-24.04
     outputs: { list: '${{ steps.s.outputs.list }}' }
     steps:
@@ -72,7 +75,7 @@ jobs:
         with: { name: 'part-${{ matrix.part.id }}', path: /tmp/out, retention-days: 3 }
   join:
     needs: draw
-    if: inputs.frames == 'all'
+    if: ${{ !cancelled() && inputs.frames == 'all' && (needs.draw.result == 'success' || inputs.from_run != '') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults: { run: { working-directory: video/glass-voice } }
@@ -80,8 +83,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { pattern: 'part-*', path: /tmp/frames, merge-multiple: true }
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil python3-numpy > /dev/null
+        with: { pattern: 'part-*', path: /tmp/frames, merge-multiple: true, run-id: '${{ inputs.from_run || github.run_id }}', github-token: '${{ github.token }}' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libavif-bin python3-pil python3-numpy > /dev/null
       - if: inputs.result == 'web'
         run: python3 web.py /tmp/frames /tmp/film ${{ inputs.aspect == 'wide' && 1600 || 810 }} 12.9
       - if: inputs.result != 'web'
