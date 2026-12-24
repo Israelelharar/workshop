@@ -87,7 +87,8 @@ class FidelityTest {
                 val delete = Codes.DELETE !in svc.keyboardForTest().layout.rows.flatMap { it.keys }.map { it.code }
                 when (r.nextInt(20)) {
                     in 0..13 -> letters[r.nextInt(letters.size)].let { log.append(it.label); hands.press(it.code); want.append(it.output) }
-                    14, 15 -> { log.append('_'); hands.press(Codes.SPACE); want.append(' ') }
+                    // After a sign the space brings the letters: it is lifted before the next key is chosen from what is on the screen.
+                    14, 15 -> { log.append('_'); val signs = !svc.keyboardForTest().layout.isAlpha; val id = hands.press(Codes.SPACE); want.append(' '); if (signs) hands.lift(id) }
                     16 -> { log.append("[enter]"); hands.press(Codes.ENTER); want.append('\n') }
                     17 -> if (!delete) { log.append("[del]"); val id = hands.press(Codes.DELETE); if (want.isNotEmpty()) want.setLength(want.length - 1); hands.lift(id) }
                     else -> { val c = if (svc.keyboardForTest().layout.isAlpha) Codes.SYMBOLS else Codes.ALPHA; log.append("[page]"); hands.lift(hands.press(c)) }
@@ -125,6 +126,17 @@ class FidelityTest {
             }
             svc.onDestroy()
         }
+    }
+
+    /** ", " from the page of signs and at once the next word, with the finger still on the space: it means the letter that comes back there. */
+    @Test fun aLetterRightAfterTheSpaceBehindASignIsReadOnTheLetters() {
+        start(); val hands = Hands(); val kb = svc.keyboardForTest(); kb.keyAt(1f, 1f)
+        val shin = kb.keys.first { it.key.label == "ש" }.rect.let { it.centerX() to it.centerY() }
+        hands.lift(hands.press(Codes.SYMBOLS)); looper.idleFor(Duration.ofMillis(300))
+        hands.lift(hands.press(kb.layout.rows.flatMap { it.keys }.first { it.label == "," }.code)); looper.idleFor(Duration.ofMillis(80))
+        val space = hands.press(Codes.SPACE); looper.idleFor(Duration.ofMillis(40))
+        val letter = hands.pressAt(shin.first, shin.second); hands.lift(space); hands.lift(letter)
+        assertEquals(", ש", ic.e.toString())
     }
 
     /** "!#1" and at once a key: the finger means the key of the page it just asked for. */

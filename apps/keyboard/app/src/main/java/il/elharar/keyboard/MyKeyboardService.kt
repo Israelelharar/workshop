@@ -678,7 +678,24 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     // ---------------- keys ----------------
 
-    override fun onKey(key: Key) = safe("key") { onKeyImpl(key) }
+    override fun onKey(key: Key) = safe("key") { onKeyImpl(key); afterSign(key.code) }
+
+    /** A sign was written since the page of signs was opened: the next space goes back to the letters. */
+    private var signWritten = false
+    /** The keyboard itself has just put the space behind a comma. */
+    private var spaceWritten = false
+
+    /** "word, " with the comma from the page of signs: a space after a sign means that words follow. A space before it does not. */
+    private fun afterSign(code: Int?) {
+        if (page != Page.SYM1 && page != Page.SYM2) return
+        when (code) {
+            Codes.SPACE -> if (signWritten) setPage(Page.ALPHA)
+            Codes.SYMBOLS -> { signWritten = false; spaceWritten = false }
+            Codes.MORE_SYMBOLS, Codes.DELETE, Codes.ENTER, Codes.EMOJI, Codes.SHIFT -> {}
+            else -> if (spaceWritten) setPage(Page.ALPHA) else signWritten = true
+        }
+        spaceWritten = false
+    }
 
     private fun onKeyImpl(key: Key) {
         val ic = ic()
@@ -705,7 +722,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }
     }
 
-    override fun onText(text: String) = safe("text") { onTextImpl(text) }
+    override fun onText(text: String) = safe("text") { onTextImpl(text); afterSign(null) }
 
     private fun onTextImpl(text: String) {
         if (search == Search.TRANSLATE) { transBuf.append(text); onTransChanged(); return }
@@ -837,7 +854,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         ic.beginBatchEdit()
         if (punct && lastAutoSpace) {
             val b = ic.getTextBeforeCursor(1, 0)
-            if (b != null && b.toString() == " ") { ic.deleteSurroundingText(1, 0); ic.commitText("$text ", 1) } else ic.commitText(text, 1)
+            if (b != null && b.toString() == " ") { ic.deleteSurroundingText(1, 0); ic.commitText("$text ", 1); spaceWritten = text == "," } else ic.commitText(text, 1)
         } else {
             if (punct && !sensitive) learnBeforeCursor(ic)
             ic.commitText(text, 1)

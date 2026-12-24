@@ -592,6 +592,30 @@ class ServiceTest {
         assertEquals("nothing is written", "", ic.editable.toString())
     }
 
+    /** Asked for from a phone: a comma from the page of signs and a space, and the letters are back. */
+    @Test fun aSpaceAfterASignGoesBackToTheLetters() {
+        for (l in listOf("he", "en")) for (more in listOf(false, true)) {
+            start(prefs = { it.lastLang = l; it.autoCap = false }); val letters = kb.layout.id; assertEquals(l, kb.layout.lang)
+            press(Codes.SYMBOLS); if (more) press(Codes.MORE_SYMBOLS); val signs = kb.layout.id
+            press(Codes.SPACE); assertEquals("a space before the sign stays", signs, kb.layout.id)
+            val sign = if (more) "★" else ","
+            type(sign); assertEquals("more signs can follow", signs, kb.layout.id)
+            press(Codes.SPACE); assertEquals("$l more=$more", letters, kb.layout.id); assertEquals(" $sign ", text())
+            press(Codes.SYMBOLS); press(Codes.SPACE); assertEquals("every opening begins anew", "sym1", kb.layout.id)
+        }
+    }
+
+    /** After a picked word the keyboard writes the space behind the comma itself: words follow there too. */
+    @Test fun theSpaceTheKeyboardWritesItselfGoesBackToTheLettersToo() {
+        start(); type("תוד"); best()!!.action!!.invoke(); idle(); press(Codes.SYMBOLS); type(",")
+        assertEquals("תודה, ", text()); assertEquals("he", kb.layout.id)
+    }
+
+    @Test fun aSpaceStaysInNumberFields() {
+        start(inputType = android.text.InputType.TYPE_CLASS_PHONE)
+        val id = kb.layout.id; type("5"); press(Codes.SPACE); assertEquals(id, kb.layout.id)
+    }
+
     @Test fun symbolsPagesAndBack() {
         start()
         press(Codes.SYMBOLS); assertEquals("sym1", kb.layout.id)

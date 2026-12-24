@@ -3,10 +3,10 @@ package il.elharar.keyboard
 /** The longer texts of the settings app: what's new, the guide, the on-phone checklist and credits. */
 object HelpData {
     val WHATS_NEW = listOf(
+        "כתבתם פסיק או סימן אחר ממסך הסימנים? הרווח שאחריו מחזיר לבד לאותיות",
         "מד קרדיט: כמה נשאר בערך מהקרדיט של Claude, אחרי כל בקשה. מפעילים בהגדרות ← בינה מלאכותית ← מד קרדיט",
         "תשובות בעברית, גם על תמונה באנגלית. אפשר לבחור אנגלית: \"שפת התשובות\"",
         "אחרי עריכת תמונה: \"לעשות ממנה מקלדת\", והמקלדת החדשה נפתחת מיד",
-        "ממסך הסימנים, הגלובוס עובר ישר לאותיות בעברית, ואז לאנגלית וחוזר חלילה",
     )
 
     /** icon ([Glyphs] / [Icons] name), title, one line. */
