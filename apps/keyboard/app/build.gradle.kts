@@ -11,8 +11,8 @@ android {
         applicationId = "il.elharar.keyboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 36
-        versionName = "5.1.1"
+        versionCode = 37
+        versionName = "5.2.0"
     }
 
     buildTypes {

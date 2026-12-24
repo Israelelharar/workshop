@@ -280,6 +280,10 @@ object Icons {
             }
             "text" -> { c.drawLine(4.5f, 6f, 19.5f, 6f, p); c.drawLine(4.5f, 12f, 19.5f, 12f, p); c.drawLine(10.5f, 18f, 19.5f, 18f, p) }
             // ---- tools ----
+            "gauge" -> { // how much is left
+                c.drawArc(3.5f, 5f, 20.5f, 22f, 160f, 220f, false, p); c.drawLine(12f, 14f, 15.8f, 9.6f, p)
+                p.style = Paint.Style.FILL; c.drawCircle(12f, 14f, 1.7f, p)
+            }
             "calendar" -> {
                 c.drawRoundRect(3.5f, 5f, 20.5f, 20.5f, 2.8f, 2.8f, p); c.drawLine(3.5f, 10f, 20.5f, 10f, p)
                 c.drawLine(8f, 3f, 8f, 6.5f, p); c.drawLine(16f, 3f, 16f, 6.5f, p)

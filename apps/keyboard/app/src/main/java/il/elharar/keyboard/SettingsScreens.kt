@@ -193,6 +193,18 @@ abstract class Screen(protected val a: SettingsActivity, val cat: Cat?) {
         .setPrimaryClip(android.content.ClipData.newPlainText(label, text))
 }
 
+/** A bar that empties toward the side where reading starts. */
+@SuppressLint("ViewConstructor")
+class PartBar(private val ui: Ui, private val part: Float, private val color: Int) : View(ui.ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), ui.dp(10))
+    override fun onDraw(c: Canvas) {
+        val r = height / 2f; val w = width.toFloat()
+        p.color = ui.field; c.drawRoundRect(0f, 0f, w, height.toFloat(), r, r, p)
+        if (part > 0) { p.color = color; c.drawRoundRect(w - maxOf(height.toFloat(), w * part), 0f, w, height.toFloat(), r, r, p) }
+    }
+}
+
 /** Two keycaps, "א" over "A": the app's sign. */
 @SuppressLint("ViewConstructor")
 class LogoView(private val ui: Ui, private val size: Int) : View(ui.ctx) {
@@ -640,7 +652,48 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
     /** Test hook: a fake server address. */
     internal var prepareClient: (AiClient) -> Unit = {}
 
-    override fun returned() {} // a half-typed key must not vanish when the user goes to copy the rest
+    override fun returned() { showCredit() } // no rebuild: a half-typed key must not vanish when the user goes to copy the rest
+
+    // ---- how much of the credit is left ----
+
+    private val credit = Credit(prefs.sp)
+    private var creditBox: LinearLayout? = null
+
+    private fun showCredit() {
+        val b = creditBox ?: return; b.removeAllViews()
+        if (!credit.on) {
+            b.action("כמה נשאר מהקרדיט של Claude, אחרי כל בקשה. כותבים פעם אחת כמה יש עכשיו, והמקלדת מורידה את מה שהיא משתמשת.", ui.button("הפעלת המד", Ui.Kind.PRIMARY, "gauge") { askCredit() })
+            return
+        }
+        val c = ui.column().apply { setPaddingRelative(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(14)) }
+        c.addView(ui.text(credit.title(), 22f, if (credit.low) ui.warn else ui.text, ui.bold))
+        c.addView(PartBar(ui, credit.part, if (credit.low) ui.warn else ui.accent), top(12))
+        c.addView(ui.text(credit.todayLine(), 14.5f, ui.text), top(12))
+        if (credit.monthly > 0) c.addView(ui.text("כל חודש, ביום ${credit.day}: ${Credit.dollars(credit.monthly)}. מה שלא נוצל לא עובר הלאה", 13.5f, ui.sub), top(4))
+        if (credit.uncounted > 0) c.addView(ui.text("לא נספרו ${credit.uncounted} בקשות, למודל שהמחיר שלו לא ידוע למקלדת", 13.5f, ui.warn), top(4))
+        if (prefs.aiProvider != AiProvider.CLAUDE) c.addView(ui.text("עכשיו נבחר ספק אחר. המד סופר רק את Claude", 13.5f, ui.warn), top(4))
+        b.addView(c)
+        b.buttonBar(ui.button("עדכון", Ui.Kind.PRIMARY) { askCredit() }, ui.button("היתרה באתר") {
+            try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Credit.BALANCE_PAGE))) } catch (_: Exception) { a.toast("אין דפדפן בטלפון") }
+        })
+        b.note("זה אומדן: Claude לא נותן למקלדת לקרוא את היתרה, ולכן היא סופרת בעצמה לפי המחירון. שימוש באותו קרדיט מחוץ למקלדת לא נספר. אם יש הבדל מהאתר, לוחצים \"עדכון\" וכותבים מה שכתוב שם.")
+    }
+
+    private fun askCredit() {
+        fun field(hint: String, value: String) = ui.edit(hint, value).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL }
+        fun plain(n: Long) = Credit.dollars(n).drop(1).removeSuffix(".00")
+        val now = field("למשל 200", if (credit.on) plain(credit.left) else ""); val month = field("ריק = לא מתחדש", if (credit.monthly > 0) plain(credit.monthly) else ""); val day = field("מ-1 עד 31", if (credit.day > 0) "${credit.day}" else "")
+        fun label(s: String) = ui.text(s, 15f, ui.text, ui.medium)
+        val s = Sheet(ui, "מד קרדיט", "הסכום המדויק כתוב באתר של Claude, בדף החיוב.").add(label("כמה דולר נשארו עכשיו?"), 16).add(now, 8)
+            .add(label("כמה דולר מתקבלים כל חודש?"), 16).add(month, 8).add(label("באיזה יום בחודש?"), 16).add(day, 8)
+        if (credit.on) s.add(ui.button("כיבוי המד", Ui.Kind.DANGER) { credit.off(); showCredit(); s.dismiss() }, 16)
+        s.button("שמירה", Ui.Kind.PRIMARY) {
+            val n = Credit.amount(now.text.toString()); val m = month.text.toString().trim(); val mm = if (m.isEmpty()) 0L else Credit.amount(m); val d = day.text.toString().trim().toIntOrNull() ?: 0
+            if (n == null || n == 0L) { a.toast("צריך לכתוב כמה דולר נשארו"); return@button false }
+            if (mm == null || mm > 0 && d !in 1..31) { a.toast("כדי לחדש כל חודש צריך סכום, ויום מ-1 עד 31"); return@button false }
+            credit.set(n, mm, d); showCredit(); true
+        }.button("ביטול").show()
+    }
 
     override fun build() {
         val secure = a.secure
@@ -699,6 +752,7 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
                 test()
             }
         }
+        section(SettingsIndex.title("credit"), null, "credit") { creditBox = this; showCredit() }
         section(SettingsIndex.title("ai_model"), null, "ai_model") {
             if (provider == AiProvider.OPENAI) saved(block(null, null, "כתובת השרת"), "https://api.groq.com/openai/v1", prefs.openaiBaseUrl) { prefs.openaiBaseUrl = it }
             val good = AiModels.of(provider, prefs.openaiBaseUrl)
@@ -748,6 +802,7 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
         a.toast("בודק…")
         val c = AiClient(prefs, a.secure).also(prepareClient); val asked = prefs.aiProvider
         c.run("Reply with the single word OK.", "ping", { true }) { res, err ->
+            if (!a.isDestroyed) showCredit()
             val notice = c.takeNotice() // the model was gone and another one was chosen
             a.toast(when {
                 notice != null -> "החיבור עובד ✓ $notice"

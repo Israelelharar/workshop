@@ -78,6 +78,9 @@ sealed class PanelEl {
     /** An answer, one of several (then [action] uses it), or [code]: left to right, in a fixed-width font. All of it is shown. */
     class Card(val text: String, val title: String = "", val icon: String = "", val code: Boolean = false, val onCopy: (() -> Unit)? = null, val action: (() -> Unit)? = null) : PanelEl()
 
+    /** How much is left of something: words, more words at the other end, and a bar of [part]. */
+    class Meter(val text: String, val side: String, val part: Float, val low: Boolean, val action: () -> Unit) : PanelEl()
+
     /** Waiting for an answer: a card with shimmering lines. */
     class Loading(val text: String) : PanelEl()
     /** Nothing here yet. [icon]: what would be here; null = copied texts. */
@@ -370,6 +373,10 @@ class PanelView(context: Context) : View(context) {
                 el.onCopy?.let { placed += Placed(PanelEl.Btn("העתק: ${el.title}", "copy", look = PanelEl.Look.ICON, action = it), RectF(r.left + 2 * dp, r.top, r.left + 48 * dp, r.top + 44 * dp)) }
                 y = r.bottom + gap
             }
+            is PanelEl.Meter -> {
+                newline()
+                placed += Placed(el, RectF(pad, y, w - pad, y + 52 * dp)); y += 52 * dp + gap
+            }
             is PanelEl.Loading -> {
                 newline()
                 placed += Placed(el, RectF(pad, y, w - pad, y + 128 * dp)); y += 128 * dp + gap
@@ -507,6 +514,7 @@ class PanelView(context: Context) : View(context) {
             }
             is PanelEl.Card -> drawCard(c, el, p, down)
             is PanelEl.Loading -> drawLoading(c, el, r)
+            is PanelEl.Meter -> drawMeter(c, el, r, down)
             is PanelEl.Empty -> {
                 val sl = p.layout ?: return; val top = r.bottom - sl.height - 6 * dp
                 if (r.height() - sl.height > 100 * dp) { c.save(); c.scale(0.8f, 0.8f, r.centerX(), r.top + 42 * dp); drawEmptyArt(c, r.centerX(), r.top + 42 * dp, el.icon); c.restore() }
@@ -695,6 +703,21 @@ class PanelView(context: Context) : View(context) {
         c.drawText(Draw.fitSmaller(el.theme.name, r.width(), tp), r.centerX(), Draw.base(r.top + ph + 15 * dp, tp), tp)
     }
 
+    private fun drawMeter(c: Canvas, el: PanelEl.Meter, r: RectF, down: Boolean) {
+        val u = colors
+        surface.card(c, r, 16 * dp, theme, u.aiTile); if (down) surface.fill(c, r, 16 * dp, KeyboardView.withAlpha(u.ink, 0x18))
+        val mid = r.top + 20 * dp
+        tp.typeface = medium; tp.textSize = 14.5f * dp; tp.color = u.ink; tp.textAlign = Paint.Align.RIGHT
+        val room = r.width() - 28 * dp; val main = Draw.fitStart(el.text, room, tp); val used = tp.measureText(main)
+        c.drawText(main, r.right - 14 * dp, Draw.base(mid, tp), tp)
+        tp.textSize = 12.5f * dp; tp.color = u.soft; tp.textAlign = Paint.Align.LEFT
+        if (tp.measureText(el.side) < room - used - 10 * dp) c.drawText(el.side, r.left + 14 * dp, Draw.base(mid, tp), tp)
+        val y = r.top + 36 * dp; val l = r.left + 14 * dp; val e = r.right - 14 * dp
+        paint.color = KeyboardView.withAlpha(u.ink, 0x28); c.drawRoundRect(l, y, e, y + 6 * dp, 3 * dp, 3 * dp, paint)
+        // It empties toward the right, where reading starts.
+        if (el.part > 0) { paint.color = if (el.low) u.warn else u.aiInk; c.drawRoundRect(e - maxOf(6 * dp, (e - l) * el.part), y, e, y + 6 * dp, 3 * dp, 3 * dp, paint) }
+    }
+
     private var shimmer: LinearGradient? = null
     private val shimmerM = Matrix()
 
@@ -772,6 +795,7 @@ class PanelView(context: Context) : View(context) {
         is PanelEl.ThemeCard -> el.action
         is PanelEl.Clip -> el.action
         is PanelEl.Card -> el.action
+        is PanelEl.Meter -> el.action
         else -> null
     }
     private fun longOf(el: PanelEl): (() -> Unit)? = when (el) { is PanelEl.Btn -> el.onLong; is PanelEl.Clip -> el.onPin; is PanelEl.Thumb -> el.onLong; else -> null }
@@ -895,6 +919,7 @@ class PanelView(context: Context) : View(context) {
                 is PanelEl.ThemeCard -> A11yItem("ערכת נושא ${el.theme.name}", r, on = el.selected)
                 is PanelEl.Clip -> A11yItem("${el.text}, ${el.note}" + if (el.pinned) ", נעוץ" else "", r, longLabel = if (el.onPin == null) null else if (el.pinned) "ביטול נעיצה" else "נעיצה")
                 is PanelEl.Card -> A11yItem(listOf(el.title, el.text).filter { it.isNotEmpty() }.joinToString(". "), r, clickable = el.action != null)
+                is PanelEl.Meter -> A11yItem("${el.text}. ${el.side}", r)
                 is PanelEl.Loading -> A11yItem(el.text, r, clickable = false)
                 is PanelEl.Empty -> A11yItem("${el.title}. ${el.text}", r, clickable = false)
                 is PanelEl.Pad -> A11yItem(el.hint, r, clickable = false)

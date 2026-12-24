@@ -94,6 +94,7 @@ object SettingsIndex {
         Entry(Cat.AI, "ai_provider", "ספק", "claude קלוד anthropic google gemini groq openai שרת"),
         Entry(Cat.AI, "ai_key", "מפתח API", "סיסמה קוד api key טוקן להדביק"),
         Entry(Cat.AI, "ai_test", "בדיקת חיבור", "עובד לא עובד test בדוק"),
+        Entry(Cat.AI, "credit", "מד קרדיט", "כמה נשאר יתרה כסף דולר מכסה תקציב עלות מחיר שימוש claude credit"),
         Entry(Cat.AI, "ai_model", "מודל", "model רשימת מודלים מומלצים כתובת שרת flash haiku sonnet opus"),
         Entry(Cat.AI, "photo_ai", "תמונות כמו צילום", "תמונה צילום google גוגל nano banana gemini יצירת תמונות מדבקה"),
         Entry(Cat.AI, "answer_lang", "שפת התשובות", "עברית אנגלית english hebrew הסבר סיכום עונה"),

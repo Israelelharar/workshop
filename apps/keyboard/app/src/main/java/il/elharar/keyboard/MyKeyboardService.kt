@@ -1953,6 +1953,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 st.warning?.let { l += PanelEl.Body("⚠ $it", tone = PanelEl.Tone.WARN) }
                 l += PanelEl.Body(st.text, boxed = true, tone = PanelEl.Tone.RESULT)
                 st.note?.let { l += PanelEl.Body(it, tone = PanelEl.Tone.NOTE) }
+                ai.creditOrNull()?.let { l += PanelEl.Body(it.line(), tone = PanelEl.Tone.NOTE) }
                 if (st.changed) {
                     l.add(1, PanelEl.Body("⚠ הטקסט בשדה השתנה מאז הבקשה. מה לעשות עם התשובה?", tone = PanelEl.Tone.WARN))
                     if (st.snap.selected.isEmpty()) {
@@ -2024,12 +2025,14 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     /** The AI part of the tools panel: the common actions, and the rest behind "more". */
     private fun aiTools(l: ArrayList<PanelEl>) {
-        l += PanelEl.Title("בינה מלאכותית", "ai", group = true)
+        l += PanelEl.Title("בינה מלאכותית", "ai", group = true, btn = if (!ai.isReady() || prefs.aiProvider != AiProvider.CLAUDE || ai.credit.on) null
+            else PanelEl.Btn("מד קרדיט", "gauge", look = PanelEl.Look.LINK) { openSettings("credit") })
         if (!ai.isReady()) {
             l += PanelEl.Body("תיקון שגיאות, ניסוח, תרגום ותשובות. כדי להפעיל: בהגדרות המקלדת מדביקים מפתח API (Claude, Gemini או Groq) ומדליקים. שום דבר לא נשלח לפני כן.", tone = PanelEl.Tone.NOTE)
             l += PanelEl.Btn("בינה מלאכותית כבויה · פתח הגדרות", "settings", BarStyle.CHIP_ACCENT, full = true) { openSettings("ai") }
             return
         }
+        ai.creditOrNull()?.let { l += PanelEl.Meter(it.title(), it.todayLine(), it.part, it.low) { openSettings("credit") } }
         if ("translate" in Toolbar.hidden(prefs.toolbar)) l += PanelEl.Btn("תרגום תוך כדי הקלדה", "translate", BarStyle.CHIP_ACCENT, full = true) { toggleTranslate() }
         l += PanelEl.Btn("יצירה: מדבקות, תמונות ועוד", "create", BarStyle.CHIP_ACCENT, full = true) { panel.reveal { it is PanelEl.Btn && it.label == "עריכת תמונה" } }
         // Most used first.

@@ -214,6 +214,15 @@ class AiClient(private val prefs: Prefs, private val secure: SecureStore) {
     @Volatile private var notice: String? = null
     fun takeNotice(): String? = notice.also { notice = null }
 
+    /** What is left of the user's Claude credit, if they asked to count it. */
+    val credit = Credit(prefs.sp)
+    /** For the panels: null when there is nothing to show. */
+    fun creditOrNull() = credit.takeIf { prefs.aiProvider == AiProvider.CLAUDE && it.on }
+    private fun charge(model: String, usage: JSONObject?) {
+        if (usage == null) return
+        try { if (credit.charge(model, usage) && notice == null) notice = "הקרדיט של Claude עומד להיגמר. ${credit.title()}" } catch (_: Exception) {} // never at the cost of the answer
+    }
+
     /** After a "too many requests" answer: how long the provider asked to wait (0 = it didn't say). */
     @Volatile var retryAfterMs = 0L
         private set
@@ -262,6 +271,7 @@ class AiClient(private val prefs: Prefs, private val secure: SecureStore) {
                     else -> geminiOrFallback(gemModel, key, ask)
                 }
             } catch (e: Exception) {
+                if (provider == AiProvider.CLAUDE && e is HttpError && e.body.contains("credit balance", true)) credit.empty()
                 err = if (ask.images.isNotEmpty() && e is HttpError && e.code == 400 && !e.badKey && listOf("image", "vision", "content must be a string").any { e.body.contains(it, true) })
                     "המודל שנבחר לא יודע לראות תמונות. אפשר לבחור מודל אחר בהגדרות" else friendlyError(e, provider)
                 if (e is HttpError && e.code == 429) retryAfterMs = e.retryAfterMs
@@ -493,7 +503,10 @@ class AiClient(private val prefs: Prefs, private val secure: SecureStore) {
                 else o.put("output_config", JSONObject().put("effort", if (ask.depth < 2) "low" else "medium"))
             return o.toString()
         }
-        return parseClaude(tuned(model, listOf("thinking", "effort", "output_config")) { post("$claudeBase/v1/messages", claudeHeaders(key), body(it), ask) })
+        val got = tuned(model, listOf("thinking", "effort", "output_config")) { post("$claudeBase/v1/messages", claudeHeaders(key), body(it), ask) }
+        // Also an answer that can't be used was paid for. (One that came piece by piece was already counted.)
+        try { JSONObject(got).let { o -> charge(o.optString("model").ifEmpty { model }, o.optJSONObject("usage")) } } catch (_: org.json.JSONException) {}
+        return parseClaude(got)
     }
 
     private fun openAi(base: String, model: String, key: String, ask: AiAsk): String {
@@ -524,17 +537,26 @@ class AiClient(private val prefs: Prefs, private val secure: SecureStore) {
     /** Reads an answer that comes piece by piece and returns it in the shape of a whole one. */
     private fun readClaudeStream(r: java.io.BufferedReader, ask: AiAsk): String = r.use {
         val text = StringBuilder(); var stop = ""; var told = 0L
-        while (true) {
+        var model = ""; var usage: JSONObject? = null
+        try { while (true) {
             val line = it.readLine() ?: break
             if (!line.startsWith("data:")) continue
             val o = JSONObject(line.substring(5).trim())
             when (o.optString("type")) {
+                "message_start" -> o.optJSONObject("message")?.let { m -> model = m.optString("model"); usage = m.optJSONObject("usage") }
                 "content_block_delta" -> o.optJSONObject("delta")?.let { d -> if (d.optString("type") == "text_delta") text.append(d.optString("text")) }
-                "message_delta" -> o.optJSONObject("delta")?.optString("stop_reason")?.let { s -> if (s.isNotEmpty()) stop = s }
+                "message_delta" -> {
+                    o.optJSONObject("delta")?.optString("stop_reason")?.let { s -> if (s.isNotEmpty()) stop = s }
+                    o.optJSONObject("usage")?.let { u -> (usage ?: JSONObject().also { usage = it }).let { all -> for (k in u.keys()) all.put(k, u.get(k)) } }
+                }
                 "error" -> throw HttpError(if (o.optJSONObject("error")?.optString("type") == "rate_limit_error") 429 else 529, line.take(2000))
             }
             val now = System.currentTimeMillis(); val n = text.length
             if (now - told > 150) { told = now; main.post { if (!ask.cancelled) ask.progress?.invoke(n) }; if (!ask.cancelled) ask.partial?.invoke(text.toString()) }
+        } } finally {
+            // Stopped in the middle: the end of the count never came, so what was written so far is a guess of it.
+            usage?.let { u -> if (stop.isEmpty()) u.put("output_tokens", maxOf(u.optLong("output_tokens"), text.length / 3L)) }
+            charge(model, usage)
         }
         if (!ask.cancelled) ask.partial?.invoke(text.toString())
         if (stop.isEmpty()) throw java.io.IOException("the answer stopped in the middle")

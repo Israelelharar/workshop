@@ -227,6 +227,7 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
         val l = ArrayList<PanelEl>()
         l += PanelEl.Picture(art, kind.label + ": " + name, checker = kind.cut, side = side, frames = v.frames, frameMs = StickerArt.FRAME_MS)
         l += PanelEl.Body("\"$name\"" + moves + if (host.prefs.incognito && work == null) " · במצב פרטי היצירות לא נשמרות" else "", tone = PanelEl.Tone.NOTE)
+        if (work == null && v.svg != null) host.ai.creditOrNull()?.let { l += PanelEl.Body(it.line(), tone = PanelEl.Tone.NOTE) }
         l += PanelEl.Btn(if (sending) "שולח…" else "שלח", "send", BarStyle.CHIP_ACCENT, footer = true, enabled = art != null && !sending && !waits) { send(v) }
         if (work == null) l += PanelEl.Btn("חדש", kind.icon, footer = true) { fresh(kind) }
         else l += PanelEl.Btn("סגור", "close", footer = true) { host.keys() }

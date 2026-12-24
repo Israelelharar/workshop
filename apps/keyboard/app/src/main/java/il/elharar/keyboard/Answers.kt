@@ -322,6 +322,7 @@ abstract class AnswerFeature(host: KeyboardHost) : Feature(host) {
             Part.Kind.CODE -> l += PanelEl.Card(p.text, p.title.ifEmpty { "קוד" }, "💻", code = true, onCopy = { host.copy(p.text) })
             Part.Kind.HIDDEN -> l += if (d.open) PanelEl.Card(p.text, p.title, "🔑", onCopy = { host.copy(p.text) }) { use(p.text, d) } else PanelEl.Btn("הצגת הפתרון", "🔑", full = true) { d.open = true; host.refresh(this) }
         }
+        host.ai.creditOrNull()?.let { l += PanelEl.Body(it.line(), tone = PanelEl.Tone.NOTE) }
         if (job.refine && a.text.isNotEmpty()) for ((name, icon, how) in REFINE) l += PanelEl.Btn(name, icon) {
             if (how.isNotEmpty()) refine(d, how) else host.ask(Prompt("מה לשנות? למשל: בלי השורה האחרונה", "שנה", "wand", onCancel = { host.open(this) }) { w -> refine(d, "Change it as the user asks here: " + Ask.wrap("wish", w)) })
         }

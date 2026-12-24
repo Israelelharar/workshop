@@ -202,6 +202,7 @@ class SettingsActivity : Activity() {
         val (cat, key) = when (s) {
             "mic", "voice" -> Cat.FEEL to "voice"
             "theme" -> Cat.LOOK to null
+            "credit" -> Cat.AI to s
             "setup", "stats" -> null to s
             "guide", "faults" -> Cat.HELP to s
             else -> (Cat.byId(s) ?: return) to null
