@@ -1,9 +1,9 @@
 """Everything that has a time. Pure numpy: read by the scene, the titles and the sound, so they can never drift apart.
 The page is a phone lying flat, 9 x 19.5 units, centre at 0,0, up the page = +y. z is up, out of the glass."""
-import math
+import math, os
 import numpy as np
 
-FPS, DUR = 30, 16.4
+FPS, DUR = int(os.environ.get('FPS', 30)), 16.4
 W, H = 9.0, 19.5
 R = 0.82                 # glass note
 TOP = 0.88               # height of the top of a note
@@ -84,7 +84,7 @@ def glow(i, t):
 def too_low(t):
     """The sky-blue light of the note that was sung too low."""
     if t < MISS: return 0.0
-    return min(1, (t - MISS) / 0.06) * (0.55 + 0.45 * math.exp(-2.5 * (t - MISS))) * (1 - smooth((t - 7.72) / 0.1))
+    return min(1, (t - MISS) / 0.06) * (0.80 + 0.20 * math.exp(-2.5 * (t - MISS))) * (1 - smooth((t - 7.72) / 0.1))
 
 def night(t):
     """Radius of the dark circle that opens from the last note."""
