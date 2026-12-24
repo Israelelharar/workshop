@@ -8,7 +8,7 @@ W, H = 9.0, 19.5
 R = 0.82                 # glass note
 TOP = 0.88               # height of the top of a note
 BALL = 0.46
-YELLOW, INK, PAPER, SKY = '#FFC72E', '#17120E', '#FFFDF5', '#86B8F0'
+YELLOW, INK, PAPER, SKY = '#FFC72E', '#17120E', '#FFFDF5', '#4E9DF0'
 
 NOTES = [  # name, hand sign, x, y, frequency
     ('דו', 'do', -2.6, -6.3, 261.63), ('רה', 're', -0.2, -5.2, 293.66), ('מי', 'mi', 2.2, -4.1, 329.63), ('פה', 'fa', 2.7, -1.6, 349.23),
@@ -108,7 +108,7 @@ AT = [float(_s[np.argmin(np.linalg.norm(_p - q, axis=1))]) for q in P]
 def drawn(t):
     """How much of the line is on the page. It stops short of the note that was missed."""
     short = AT[5] - 0.075
-    k = [(0, AT[0] - 0.06), (2.4, AT[0]), (3.0, AT[1]), (3.6, AT[2]), (4.2, AT[3]), (4.8, AT[4]), (MISS, short), (AGAIN, short), (7.8, AT[5]), (8.4, AT[6]), (10.8, AT[7]), (12.0, 1.02)]
+    k = [(0, 0), (2.0, 0), (2.4, AT[0]), (3.0, AT[1]), (3.6, AT[2]), (4.2, AT[3]), (4.8, AT[4]), (MISS, short), (AGAIN, short), (7.8, AT[5]), (8.4, AT[6]), (10.8, AT[7]), (12.0, 1.02)]
     return float(np.interp(t, [a for a, _ in k], [b for _, b in k]))
 
 # ---------------------------------------------------------------- camera

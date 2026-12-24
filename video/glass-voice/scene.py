@@ -24,7 +24,7 @@ S.render.use_motion_blur, S.render.motion_blur_shutter = True, 0.5
 S.render.image_settings.file_format = 'PNG'
 S.render.image_settings.color_depth = '16'
 S.view_settings.view_transform = 'Khronos PBR Neutral'
-S.view_settings.exposure = .12
+S.view_settings.exposure = -.05
 c = S.cycles
 c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = 'CPU', int(SAMPLES), True, 0.012
 c.use_denoising, c.denoiser, c.denoising_input_passes, c.denoising_prefilter = True, 'OPENIMAGEDENOISE', 'RGB_ALBEDO_NORMAL', 'ACCURATE'
@@ -64,13 +64,13 @@ class Nodes:
         n = self.t.nodes.new('ShaderNodeValue'); n.name = name; n.outputs[0].default_value = v
         return n.outputs[0]
 
-def glass(n, ior=1.46, spread=0.022, rough=0.0, tint=(1, 1, 1), lens=.72):
+def glass(n, ior=1.46, spread=0.022, rough=0.0, tint=(1, 1, 1), lens=.86):
     """Glass that breaks light into colours: red, green and blue bend by a different amount. Lets most light through to the shadow."""
     parts = [n('ShaderNodeBsdfGlass', {'Color': col, 'Roughness': rough, 'IOR': ior + d}) for col, d in
              (((tint[0], 0, 0, 1), -spread), ((0, tint[1], 0, 1), 0), ((0, 0, tint[2], 1), spread))]
     g = n.add(n.add(parts[0], parts[1]), parts[2])
     way = n('ShaderNodeLayerWeight', {'Blend': .5}, out='Facing')
-    k = n.math('ADD', .30, n.math('MULTIPLY', n.math('POWER', n.math('SUBTRACT', 1.0, way), 1.6), lens))
+    k = n.math('ADD', .16, n.math('MULTIPLY', n.math('POWER', n.math('SUBTRACT', 1.0, way), 1.9), lens))
     see = n('ShaderNodeBsdfTransparent', {'Color': n('ShaderNodeCombineColor', {0: k, 1: k, 2: k})})
     return n.shade(n('ShaderNodeLightPath', out='Is Shadow Ray'), g, see)
 
@@ -116,7 +116,7 @@ def picture(name):
 # ---------------------------------------------------------------- the page of the app
 page_im, ground_im = picture('page.png'), picture('ground.png')
 LAST = (T.P[7][0], T.P[7][1], 0)
-def print_of_page(name, power=(.30, .42)):
+def print_of_page(name, power=(.20, .50)):
     """The page as it is printed: day and night, with the circle of dark that opens from the last note."""
     n = Nodes(name)
     pos = n('ShaderNodeNewGeometry', out='Position')
@@ -129,9 +129,9 @@ def print_of_page(name, power=(.30, .42)):
     night = n.value('night')
     far = n('ShaderNodeVectorMath', {0: pos, 1: LAST}, out='Value', operation='DISTANCE')
     dark = n.math('MULTIPLY', n.math('SUBTRACT', night, far), 9.0, True)
-    shade = n.math('ADD', n.math('MULTIPLY', hand[0], .10), n.math('MULTIPLY', hand[1], .42))
+    shade = n.math('ADD', n.math('MULTIPLY', hand[0], .17), n.math('MULTIPLY', hand[1], .55))
     day_c = n.color(ink, n.color(shade, rgb(T.YELLOW), rgb('#8A4B00')), rgb(T.INK))
-    night_c = n.color(ink, n.color(n.math('MULTIPLY', hand[0], .13), rgb(T.INK, .45), rgb(T.YELLOW)), rgb(T.YELLOW, .85))
+    night_c = n.color(ink, n.color(n.math('MULTIPLY', hand[0], .17), rgb(T.INK, .35), rgb('#D97A06')), rgb(T.YELLOW, .85))
     rim = n.math('MULTIPLY', n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.math('ABSOLUTE', n.math('SUBTRACT', night, far)), 2.6), True), n.math('GREATER_THAN', night, .05))
     col = n.color(dark, day_c, night_c)
     diff = n('ShaderNodeBsdfDiffuse', {'Color': col})
@@ -146,7 +146,7 @@ add('page', slab('page', T.W, T.H, 1.15, -.02, 0, 0), page_mat, False)
 def plate(name, w, h, r, z0, z1, bevel, y, ior, spread):
     """Thick glass with the page printed on its underside."""
     n = Nodes(name); clear = n.done(glass(n, ior, spread))
-    n, face = print_of_page(name + ' print', (.42, .55)); under = n.done(face); prints.append(under)
+    n, face = print_of_page(name + ' print', (.30, .62)); under = n.done(face); prints.append(under)
     me = slab(name, w, h, r, z0, z1, bevel); ob = add(name, me, clear); me.materials.append(under); ob.location.y = y
     for q in me.polygons:
         flat = abs(q.normal.z) > .999
@@ -206,8 +206,12 @@ for i, (_, pose, x, y, _) in enumerate(T.NOTES):
     ground = n.color(on, rest_c, lit_c)
     hand_c = n.color(n.math('MULTIPLY', nite, n.math('SUBTRACT', 1.0, on, True)), rgb(T.INK), rgb(T.YELLOW))
     cuff_c = n.color(on, rgb(T.PAPER), hand_c)
+    # A thin ring of ink at the edge of the print. The glass pulls it up into a dark rim, so a clear note stands out from the page.
+    away = n.math('SQRT', n.math('ADD', n.math('MULTIPLY', s.outputs[0], s.outputs[0]), n.math('MULTIPLY', s.outputs[1], s.outputs[1])))
+    ring = n.math('MULTIPLY', n.math('SUBTRACT', away, R * .865), 60.0, True)
+    ground = n.color(ring, ground, n.color(nite, rgb(T.INK), n.color(on, rgb('#A85A00'), rgb(T.INK))))
     c1 = n.color(sc.outputs[0], ground, hand_c); c2 = n.color(sc.outputs[1], c1, cuff_c)
-    power = n.math('ADD', .36, n.math('MULTIPLY', on, n.math('ADD', .42, n.math('MULTIPLY', nite, .75))))
+    power = n.math('ADD', .20, n.math('MULTIPLY', on, n.math('ADD', n.math('SUBTRACT', .62, n.math('MULTIPLY', low, .15)), n.math('MULTIPLY', nite, .80))))
     card = n.done(n.add(n('ShaderNodeBsdfDiffuse', {'Color': c2}), n('ShaderNodeEmission', {'Color': c2, 'Strength': power})))
     me = dome.copy(); d = add(f'note{i}', me, clear); me.materials.append(card)
     for q in me.polygons:
@@ -220,7 +224,7 @@ for i, (_, pose, x, y, _) in enumerate(T.NOTES):
 # ---------------------------------------------------------------- marble
 bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=128, v_segments=64, radius=T.BALL)
 me = bpy.data.meshes.new('ball'); bm.to_mesh(me); bm.free()
-n = Nodes('ball'); ball = add('ball', me, n.done(glass(n, 1.5, .020, lens=.95)))
+n = Nodes('ball'); ball = add('ball', me, n.done(glass(n, 1.5, .020, lens=1.12)))
 
 # ---------------------------------------------------------------- light: soft boxes that only the glass and the page can see
 def box(name, at, to, w, h, watt, color=(1, 1, 1)):
@@ -230,14 +234,14 @@ def box(name, at, to, w, h, watt, color=(1, 1, 1)):
     r = np.cross([0, 0, 1.0], d); r /= np.linalg.norm(r); u = np.cross(d, r)
     ob.matrix_world = Matrix(((r[0], u[0], d[0], at[0]), (r[1], u[1], d[1], at[1]), (r[2], u[2], d[2], at[2]), (0, 0, 0, 1)))
     return L
-DAY = (4300, 900, 900)
-key = box('key', (-11, 9, 15), (0, 1, 0), 2.6, 2.6, DAY[0], (1, .96, .90))
+DAY = (4700, 800, 900)
+key = box('key', (-12.5, 8.5, 11.5), (0, 1, 0), 2.0, 2.0, DAY[0], (1, .96, .90))
 strip = box('strip', (13, 3, 9), (0, 0, 0), 1.6, 18, DAY[1], (.92, .96, 1))
 back = box('back', (0, 21, 7), (0, 2, 0), 14, 2.2, DAY[2])
 W = bpy.data.worlds.new('w'); S.world = W; W.use_nodes = True
 wn = W.node_tree; bg = wn.nodes['Background']
 lp, mx, gl, out = wn.nodes.new('ShaderNodeLightPath'), wn.nodes.new('ShaderNodeMixShader'), wn.nodes.new('ShaderNodeBackground'), wn.nodes['World Output']
-bg.inputs[0].default_value = (.075, .075, .080, 1); gl.inputs[0].default_value = (0, 0, 0, 1)
+bg.inputs[0].default_value = (.045, .045, .048, 1); gl.inputs[0].default_value = (0, 0, 0, 1)
 wn.links.new(lp.outputs['Is Camera Ray'], mx.inputs[0]); wn.links.new(bg.outputs[0], mx.inputs[1]); wn.links.new(gl.outputs[0], mx.inputs[2]); wn.links.new(mx.outputs[0], out.inputs[0])
 
 # ---------------------------------------------------------------- camera
@@ -265,10 +269,10 @@ for f in want:
     cam_d.dof.keyframe_insert('focus_distance', frame=f); cam_d.dof.keyframe_insert('aperture_fstop', frame=f)
     key_value(voice_mat.node_tree, 'drawn', T.drawn(t), f); key_value(voice_mat.node_tree, 'night', T.night(t), f)
     for m in prints: key_value(m.node_tree, 'night', T.night(t), f)
-    lvl = T.mix(.075, .030, T.smooth((t - T.NIGHT) / .7)); bg.inputs[0].default_value = (lvl, lvl, lvl * 1.06, 1); bg.inputs[0].keyframe_insert('default_value', frame=f)
+    lvl = T.mix(.045, .025, T.smooth((t - T.NIGHT) / .7)); bg.inputs[0].default_value = (lvl, lvl, lvl * 1.06, 1); bg.inputs[0].keyframe_insert('default_value', frame=f)
     dim = T.smooth((t - T.NIGHT) / .7)
-    for L, e in zip((key, strip, back), DAY):
-        L.energy = e * T.mix(1, .10, dim); L.keyframe_insert('energy', frame=f)
+    for L, e, left in zip((key, strip, back), DAY, (.07, .55, .55)):
+        L.energy = e * T.mix(1, left, dim); L.keyframe_insert('energy', frame=f)
     for i, (d, tree) in enumerate(domes):
         d.location.z = T.press(i, t); d.keyframe_insert('location', frame=f)
         g, low = T.glow(i, t), T.too_low(t) if i == 5 else 0.0
