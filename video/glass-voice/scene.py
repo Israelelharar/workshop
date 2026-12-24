@@ -136,10 +136,14 @@ def print_of_page(name, power=(.20, .50), edge=False):
     night_c = n.color(ink, n.color(n.math('MULTIPLY', hand[0], .17), rgb(T.INK, .35), rgb('#D97A06')), rgb(T.YELLOW, .85))
     rim = n.math('MULTIPLY', n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.math('ABSOLUTE', n.math('SUBTRACT', night, far)), 2.6), True), n.math('GREATER_THAN', night, .05))
     col = n.color(dark, day_c, night_c)
-    if edge:                                    # under the thick glass, bands of ink and paper: only the edge of the slab shows them, broken into thin lines
-        w = n.math('FRACT', n.math('MULTIPLY', n.math('ADD', q.outputs[0], n.math('MULTIPLY', q.outputs[1], .8)), .34))
-        band = lambda a, b: n.math('MULTIPLY', n.math('GREATER_THAN', w, a), n.math('LESS_THAN', w, b))
-        col = n.color(band(.16, .30), n.color(band(.52, .60), col, rgb(T.PAPER)), n.color(dark, rgb(T.INK), rgb(T.YELLOW)))
+    if edge:                                    # under the thick glass, thin lines that run along the rim. The edge breaks them into streaks of light
+        r0, sx, sy = 1.46, T.W / 2 + .33, T.H / 2 + .33
+        ax = n.math('SUBTRACT', n.math('ABSOLUTE', q.outputs[0]), sx - r0); ay = n.math('SUBTRACT', n.math('ABSOLUTE', q.outputs[1]), sy - r0)
+        px, py = n.math('MAXIMUM', ax, 0.0), n.math('MAXIMUM', ay, 0.0)
+        out = n.math('ADD', n.math('SQRT', n.math('ADD', n.math('MULTIPLY', px, px), n.math('MULTIPLY', py, py))), n.math('MINIMUM', n.math('MAXIMUM', ax, ay), 0.0))
+        inside = n.math('SUBTRACT', r0, out)      # distance from the rim of the slab
+        band = lambda a, b: n.math('MULTIPLY', n.math('GREATER_THAN', inside, a), n.math('LESS_THAN', inside, b))
+        col = n.color(band(.235, .285), n.color(band(.40, .52), col, rgb(T.PAPER)), n.color(dark, rgb(T.INK), rgb(T.YELLOW)))
     diff = n('ShaderNodeBsdfDiffuse', {'Color': col})
     glow = n.math('ADD', n.math('ADD', power[0], n.math('MULTIPLY', dark, power[1])), n.math('MULTIPLY', rim, 1.0))
     shine = n('ShaderNodeEmission', {'Color': n.color(n.math('MULTIPLY', rim, .8), col, rgb(T.PAPER)), 'Strength': glow})
