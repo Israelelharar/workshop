@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>משחק זיכרון</title>
+<meta name="app-icon" content="🃏">
+<meta name="theme-color" content="#5b3df5">
+<style>
+:root{--bg:#efeaff;--card:#fff;--ink:#231a4d;--soft:#625a86;--hot:#5b3df5;--hotink:#fff;--back:#5b3df5;--back2:#7a60ff;--seg:#ddd4ff}
+@media(prefers-color-scheme:dark){:root{--bg:#120d26;--card:#f4f0ff;--ink:#f0ecff;--soft:#b0a7d6;--hot:#a996ff;--hotink:#160d3a;--back:#4a33c4;--back2:#6249e0;--seg:#271f4b}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:16px/1.35 system-ui,sans-serif;color:var(--ink);background:var(--bg);height:100vh;height:100dvh;display:flex;flex-direction:column;padding:16px;gap:14px;overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid #ff9f1c;outline-offset:2px}
+.top{display:flex;align-items:center;gap:8px}
+.stat{flex:1;text-align:center}.stat b{display:block;font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1}.stat span{font-size:13.5px;color:var(--soft);font-weight:600}
+.seg{display:flex;background:var(--seg);border-radius:18px;padding:4px}
+.seg button{flex:1;height:44px;border-radius:14px;font-weight:700;color:var(--soft)}.seg .on{background:var(--hot);color:var(--hotink)}
+#board{flex:1;min-height:0;display:grid;gap:10px;place-content:center}
+.c{perspective:600px;padding:0;width:100%;height:100%}
+.in{display:block;width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform .34s cubic-bezier(.3,1.3,.5,1)}
+.up .in{transform:rotateY(180deg)}
+.f,.b{position:absolute;inset:0;border-radius:18px;backface-visibility:hidden;display:grid;place-items:center}
+.b{background:radial-gradient(circle at 50% 50%,var(--back2) 0 26%,transparent 27%),repeating-linear-gradient(45deg,var(--back) 0 9px,var(--back2) 9px 18px);box-shadow:inset 0 0 0 4px var(--back),0 3px 0 rgba(30,10,90,.35)}
+.f{background:var(--card);transform:rotateY(180deg);box-shadow:0 3px 0 rgba(30,10,90,.2)}
+.f svg{width:70%;height:70%}
+.ok .in{animation:ok .45s}.ok .f{box-shadow:0 0 0 3px #17b978}
+@keyframes ok{40%{transform:rotateY(180deg) scale(1.12)}}
+.no .in{animation:no .35s}@keyframes no{25%{transform:rotateY(180deg) translateX(6px)}75%{transform:rotateY(180deg) translateX(-6px)}}
+#win{position:fixed;inset:0;background:rgba(18,10,50,.62);display:none;place-items:center;padding:24px;z-index:3}
+#win.show{display:grid}
+#win div{background:var(--bg);border-radius:30px;padding:30px 24px 24px;text-align:center;width:100%;max-width:340px;animation:up .4s cubic-bezier(.2,1.5,.4,1)}
+@keyframes up{from{transform:translateY(60px) scale(.9);opacity:0}}
+#win h1{font-size:32px;font-weight:900}#win p{color:var(--soft);margin:8px 0 20px;font-size:17px}
+#win button{width:100%;height:56px;border-radius:18px;background:var(--hot);color:var(--hotink);font-weight:800;font-size:18px}
+canvas{position:fixed;inset:0;pointer-events:none;z-index:4}
+@media(prefers-reduced-motion:reduce){.in{transition:none}}
+</style>
+</head>
+<body>
+<div class="top"><div class="stat"><b id="moves">0</b><span>מהלכים</span></div><div class="stat"><b id="time">0:00</b><span>זמן</span></div><div class="stat"><b id="best">-</b><span>השיא</span></div></div>
+<div class="seg" id="seg"></div>
+<div id="board"></div>
+<div id="win"><div><h1 id="wt"></h1><p id="wp"></p><button id="again">עוד משחק</button></div></div>
+<canvas id="fx"></canvas>
+<script>
+const $=i=>document.getElementById(i),LV=[['קל',3,4],['רגיל',4,5],['קשה',4,7]];
+// Every picture: [colour, second colour, shapes]. "a" and "b" stand for the two colours.
+const P=[['#ff8a00','#ffd166','<circle cx=32 cy=32 r=13 fill=a /><g stroke=b stroke-width=6 stroke-linecap=round><path d="M32 5v6M32 53v6M5 32h6M53 32h6M13 13l4 4M47 47l4 4M13 51l4-4M47 17l4-4"/></g>'],
+['#4361ee','#ffd166','<path d="M40 6a27 27 0 1 0 18 38A23 23 0 0 1 40 6z" fill=a /><circle cx=48 cy=22 r=4 fill=b /><circle cx=57 cy=33 r=2.5 fill=b />'],
+['#0096c7','#ff6b6b','<path d="M6 32q22-24 40 0q-18 24-40 0z" fill=a /><path d="M43 32l16-12v24z" fill=b /><circle cx=18 cy=29 r=3.4 fill=#fff />'],
+['#2b9348','#a7d129','<path d="M10 54C6 22 26 8 56 8c0 30-14 48-46 46z" fill=a /><path d="M10 56L42 22" stroke=b stroke-width=5 stroke-linecap=round />'],
+['#e63946','#ffd6a5','<path d="M6 32L32 8l26 24H6z" fill=a /><path d="M13 32h38v24H13z" fill=b /><path d="M27 40h10v16H27z" fill=a />'],
+['#7b2cbf','#ff9e00','<path d="M29 6v32H8z" fill=b /><path d="M34 12v26h20z" fill=a /><path d="M6 43h52q-6 14-18 14H22Q9 57 6 43z" fill=a />'],
+['#d00000','#38b000','<circle cx=20 cy=46 r=12 fill=a /><circle cx=45 cy=48 r=11 fill=a /><path d="M20 34Q24 14 44 8Q42 26 45 37" fill=none stroke=b stroke-width=5 stroke-linecap=round />'],
+['#ef476f','#ffc2d1','<path d="M32 56C-6 32 12 4 32 20C52 4 70 32 32 56z" fill=a /><path d="M18 24q3-7 9-5" stroke=b stroke-width=5 fill=none stroke-linecap=round />'],
+['#5a3e2b','#e9c46a','<path d="M12 20h34v20q0 14-17 14T12 40z" fill=b /><path d="M46 25h5q8 0 8 8t-13 8" fill=none stroke=b stroke-width=5 /><path d="M22 6q-4 4 0 9M35 6q-4 4 0 9" stroke=a stroke-width=4 fill=none stroke-linecap=round />'],
+['#118ab2','#06d6a0','<path d="M32 6l24 14v26L32 58 8 46V20z" fill=a /><path d="M32 6l24 14-24 13L8 20z" fill=b />'],
+['#f72585','#ffbe0b','<g fill=a ><circle cx=32 cy=16 r=10 /><circle cx=47 cy=28 r=10 /><circle cx=41 cy=46 r=10 /><circle cx=23 cy=46 r=10 /><circle cx=17 cy=28 r=10 /></g><circle cx=32 cy=33 r=9 fill=b />'],
+['#3a0ca3','#4cc9f0','<path d="M32 4c12 10 14 24 11 38H21C18 28 20 14 32 4z" fill=a /><circle cx=32 cy=24 r=6 fill=b /><path d="M21 34l-11 16 12-4zM43 34l11 16-12-4z" fill=b /><path d="M26 46h12l-6 14z" fill=#ff9f1c />'],
+['#fb8500','#8ecae6','<path d="M8 28a24 22 0 0 1 48 0z" fill=a /><path d="M32 28v24q0 7-7 7t-6-7" stroke=b stroke-width=5 fill=none stroke-linecap=round />'],
+['#006d77','#ffddd2','<path d="M10 52L30 12l20 40z" fill=a /><path d="M30 12l8 16-8-3-7 4z" fill=b /><path d="M34 52l12-22 12 22z" fill=b />']];
+let lv=1,open=[],moves=0,left=0,t0=0,tick=0,lock=false,rec={},ac,bits=[],raf=0;
+try{const s=JSON.parse(localStorage.memory||'{}');rec=s.rec||{};lv=s.lv??1}catch(e){}
+const save=()=>{try{localStorage.memory=JSON.stringify({rec,lv})}catch(e){}};
+const clock=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),secs=()=>t0?Math.round((Date.now()-t0)/1000):0;
+function beep(f,d=.12,at=0){try{ac=ac||new AudioContext();ac.resume();const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const mix=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function fit(){const [,c,r]=LV[lv],b=$('board'),g=10,s=Math.min((b.clientWidth-g*(c-1))/c,(b.clientHeight-g*(r-1))/r,120)|0;b.style.gridTemplate=`repeat(${r},${s}px)/repeat(${c},${s}px)`}
+function start(){
+  const [,c,r]=LV[lv],n=c*r/2;clearInterval(tick);t0=0;moves=0;left=n;open=[];lock=false;bits=[];
+  $('win').className='';$('moves').textContent=0;$('time').textContent='0:00';$('best').textContent=rec[lv]??'-';
+  $('seg').innerHTML=LV.map((l,i)=>`<button data-l="${i}" class="${i==lv?'on':''}" aria-pressed="${i==lv}">${l[0]}</button>`).join('');
+  const pick=mix(P.map((_,i)=>i)).slice(0,n);
+  $('board').innerHTML=mix([...pick,...pick]).map((p,i)=>`<button class="c" data-p="${p}" aria-label="קלף ${i+1}, הפוך"><span class="in"><span class="b"></span><span class="f"><svg viewBox="0 0 64 64">${P[p][2].replace(/=a /g,`="${P[p][0]}" `).replace(/=b /g,`="${P[p][1]}" `)}</svg></span></span></button>`).join('');
+  fit();save()
+}
+$('board').onclick=e=>{
+  const b=e.target.closest('.c');if(!b||lock||b.classList.contains('up'))return;
+  if(!t0){t0=Date.now();tick=setInterval(()=>$('time').textContent=clock(secs()),500)}
+  b.classList.add('up');beep(420+b.dataset.p*22);open.push(b);if(open.length<2)return;
+  $('moves').textContent=++moves;const [x,y]=open;open=[];
+  if(x.dataset.p==y.dataset.p){setTimeout(()=>{x.classList.add('ok');y.classList.add('ok');x.ariaLabel=y.ariaLabel='זוג שנמצא';beep(660,.14);beep(880,.2,.1)},260);if(!--left)setTimeout(win,820)}
+  else{lock=true;setTimeout(()=>{x.classList.add('no');y.classList.add('no');beep(190,.16)},330);setTimeout(()=>{x.classList.remove('up','no');y.classList.remove('up','no');lock=false},950)}
+};
+function win(){
+  clearInterval(tick);const s=secs(),first=rec[lv]==null,better=first||moves<rec[lv];if(better)rec[lv]=moves;save();
+  $('time').textContent=clock(s);$('best').textContent=rec[lv];$('wt').textContent=better&&!first?'שיא חדש!':'כל הכבוד!';$('wp').textContent=`${moves} מהלכים, ${clock(s)} דקות`;$('win').className='show';
+  [523,659,784,1047].forEach((f,i)=>beep(f,.25,i*.11));const W=innerWidth;
+  bits=Array.from({length:90},()=>({x:W/2,y:innerHeight*.42,a:(Math.random()-.5)*13,b:-Math.random()*15-3,r:Math.random()*6,c:P[Math.random()*P.length|0][Math.random()*2|0],s:5+Math.random()*7}));cancelAnimationFrame(raf);party()
+}
+function party(){
+  const c=$('fx'),d=devicePixelRatio||1,g=c.getContext('2d');c.width=innerWidth*d;c.height=innerHeight*d;c.style.width='100%';c.style.height='100%';g.scale(d,d);
+  bits=bits.filter(b=>b.y<innerHeight+20);
+  for(const b of bits){b.x+=b.a;b.y+=b.b;b.b+=.42;b.a*=.985;b.r+=.14;g.save();g.translate(b.x,b.y);g.rotate(b.r);g.fillStyle=b.c;g.fillRect(-b.s/2,-b.s/3,b.s,b.s*.66);g.restore()}
+  if(bits.length)raf=requestAnimationFrame(party)
+}
+$('seg').onclick=e=>{const l=e.target.dataset.l;if(l!=null){lv=+l;start()}};
+$('again').onclick=start;onresize=fit;start();
+</script>
+</body>
+</html>

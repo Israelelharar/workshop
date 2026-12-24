@@ -68,7 +68,8 @@ class Stats(private val prefs: Prefs) {
         for ((k, n) in pending) e.putInt(k, prefs.sp.getInt(k, 0) + n)
         pending.clear(); e.apply()
     }
-    fun word() = inc("st_words")
+    var onWord: (() -> Unit)? = null
+    fun word() { inc("st_words"); onWord?.invoke() }
     fun autocorrect() = inc("st_auto")
     fun glide() = inc("st_glide")
     fun saved(keys: Int) = inc("st_saved", keys)

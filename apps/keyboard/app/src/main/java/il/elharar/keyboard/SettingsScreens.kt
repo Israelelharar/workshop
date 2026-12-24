@@ -12,9 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
-import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.Editable
 import android.text.TextWatcher
@@ -237,6 +235,7 @@ class HomeScreen(a: SettingsActivity) : Screen(a, null) {
         searchPill()
         hero()
         tryField()
+        apps()
         categories()
         stats()
     }
@@ -331,6 +330,7 @@ class HomeScreen(a: SettingsActivity) : Screen(a, null) {
         Cat.TYPING -> listOfNotNull("החלקה".takeIf { prefs.glide }, "שורת מספרים".takeIf { prefs.numberRow }).joinToString(", ").ifEmpty { "פריסה ומקשים" }
         Cat.WORDS -> if (prefs.incognito) "מצב פרטי דולק" else listOfNotNull("הצעות".takeIf { prefs.suggestions }, "תיקון".takeIf { prefs.autocorrect }).joinToString(" ו").ifEmpty { "כבוי" }
         Cat.FEEL -> when { prefs.vibrate && prefs.sound -> "רטט וצליל"; prefs.vibrate -> "רטט " + FeelScreen.LEVELS.first { it.first == prefs.vibrateLevel.coerceIn(1, 3) }.second; prefs.sound -> "צליל"; else -> "שקט" }
+        Cat.FX -> listOfNotNull(Fx.ALL.getOrNull(Fx.resolve(prefs.keyFx, a.theme()))?.name, Buddies.name(prefs.buddy).ifEmpty { null }).joinToString(", ").ifEmpty { "ניצוצות, צלילים וחבר" }
         Cat.BAR -> Toolbar.hidden(prefs.toolbar).size.let { if (it == 0) "כל הכפתורים מוצגים" else if (it == 1) "כפתור אחד מוסתר" else "$it כפתורים מוסתרים" }
         Cat.ACCESS -> if (prefs.easy) "גדול וברור" else listOfNotNull("ניגודיות".takeIf { prefs.contrast }, "מודגש".takeIf { prefs.boldLabels }).joinToString(", ").ifEmpty { "גודל, צבעים ולחיצה" }
         Cat.CLIP -> if (prefs.clipboardHistory) "ההיסטוריה דולקת" else "ההיסטוריה כבויה"
@@ -340,6 +340,21 @@ class HomeScreen(a: SettingsActivity) : Screen(a, null) {
         Cat.HELP -> "מדריך ודוח תקלות"
         Cat.ABOUT -> "גרסה ${a.version()}"
         else -> ""
+    }
+
+    /** The way to the small apps ([AppsActivity]). */
+    private fun apps() {
+        val r = ui.row().apply {
+            background = ui.ripple(ui.round(ui.card, 22f), 22f); setPaddingRelative(ui.dp(16), ui.dp(14), ui.dp(14), ui.dp(14))
+            setOnClickListener { a.startActivity(AppsActivity.intent(a)) }
+        }
+        r.addView(CapIcon(ui, "app", 0xFFD9480F.toInt(), ui.dp(46)))
+        val t = ui.column()
+        t.addView(ui.text("אפליקציות קטנות", 17f, ui.text, ui.bold))
+        t.addView(ui.text("כותבים מה רוצים, ומקבלים אפליקציה", 13.5f, ui.sub).apply { setPaddingRelative(0, ui.dp(4), 0, 0) })
+        r.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(14) })
+        r.addView(IconView(ui.ctx, "more", ui.sub, ui.dp(20)))
+        body.addView(r, top(14)); anchors["apps"] = r
     }
 
     private fun categories() {
@@ -562,6 +577,7 @@ class FeelScreen(a: SettingsActivity) : Screen(a, Cat.FEEL) {
             slider("volume", "%d%%", 0, 100, prefs.soundVolume, 5, {}) { prefs.soundVolume = it; click() }
             volume = anchors["volume"]!!; dim(volume, prefs.sound)
         }
+        card { link(null, "סוגי צלילים, תחושת הרטט, ניצוצות בלחיצה וחבר למקלדת", "אפקטים וצלילים", "burst") { a.open(Cat.FX) } }
         section("הקלדה קולית", null, "voice") {
             val granted = a.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val v = VoiceInput(a, object : VoiceInput.Callback {
@@ -578,24 +594,17 @@ class FeelScreen(a: SettingsActivity) : Screen(a, Cat.FEEL) {
     }
 
     /** A taste of the chosen strength (the same effects the keyboard plays). */
-    @Suppress("DEPRECATION")
     private fun buzz() {
         val v = a.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-        try {
-            v.vibrate(when {
-                prefs.vibrateLevel >= 3 -> VibrationEffect.createOneShot(26, 255)
-                Build.VERSION.SDK_INT >= 29 -> VibrationEffect.createPredefined(if (prefs.vibrateLevel <= 1) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_CLICK)
-                else -> VibrationEffect.createOneShot(if (prefs.vibrateLevel <= 1) 8 else 14, VibrationEffect.DEFAULT_AMPLITUDE)
-            })
-        } catch (_: Exception) { }
+        try { KeyVibe.play(v, KeyVibe.effects(v, prefs.vibrateFeel, prefs.vibrateLevel)[0], false) } catch (_: Exception) { }
     }
 
     private fun click() {
         val fresh = player == null
         val ks = player ?: try { KeySound(a) } catch (_: Exception) { return }
-        player = ks
+        player = ks; ks.use(prefs.soundPack)
         // A new player needs a moment to load its sounds.
-        Handler(a.mainLooper).postDelayed({ if (player === ks) ks.play(0, prefs.soundVolume / 100f) }, if (fresh) 150 else 0)
+        Handler(a.mainLooper).postDelayed({ if (player === ks) ks.play(0, prefs.soundVolume / 100f) }, if (fresh) 350 else 0)
     }
     override fun onLeave() { player?.release(); player = null }
 
@@ -699,10 +708,30 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
             saved(b, good.firstOrNull()?.id ?: "model", if (good.any { it.id == model }) "" else model) { model = it; body.post { if (!a.isDestroyed) rebuild() } }
             if (hasKey) b.addView(ui.button("כל המודלים של הספק", icon = "list") { pickModel { model = it; rebuild() } }, top(12))
         }
+        section("תמונות כמו צילום", null) {
+            val has = secure.has(SecureStore.keyName(AiProvider.GEMINI))
+            toggle("photo_ai", "Google יוצרת אותן, בתשלום מהחשבון שלך שם: בערך 3-4 סנט לתמונה (מחירון דצמבר 2026). Claude ו-Groq יודעים רק לכתוב ולצייר איורים", prefs.photoAi) { on ->
+                if (on && !secure.has(SecureStore.keyName(AiProvider.GEMINI))) { a.toast("קודם שומרים כאן מפתח של Google"); set(false); return@toggle }
+                prefs.photoAi = on
+            }
+            if (!has || prefs.photoAi) {
+                val b = block(null, if (has) "מפתח Google שמור ומוצפן" else "נשמר מוצפן, רק בטלפון. הספק של הטקסט לא משתנה", "מפתח של Google לתמונות")
+                val k = ui.edit(if (has) "מפתח חדש, להחלפה" else "להדביק כאן את המפתח", "", password = true); b.addView(k, top(12))
+                b.addView(buttons(ui.button("שמירה", Ui.Kind.SOFT, "key") {
+                    val key = AiProvider.cleanKey(k.text.toString())
+                    if (AiProvider.ofKey(key) != AiProvider.GEMINI) { a.toast("זה לא מפתח של Google"); return@button }
+                    try { secure.put(SecureStore.keyName(AiProvider.GEMINI), key) } catch (_: Exception) { a.toast("הטלפון לא הצליח להצפין את המפתח. נסה שוב"); return@button }
+                    k.setText(""); a.toast("המפתח נשמר מוצפן"); rebuild()
+                }, ui.button("איפה משיגים?") {
+                    try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) } catch (_: Exception) { a.toast("אין דפדפן בטלפון") }
+                }), top(12))
+            }
+        }
         section("ניסוח ותרגום", null) {
             val st = ui.edit("למשל: קצר וישיר, בלי אימוג'ים", prefs.styleProfile, multi = true)
             st.setOnFocusChangeListener { _, f -> if (!f) prefs.styleProfile = st.text.toString() }
             block("style", "מצורף לבקשות שכתוב").addView(st, top(12))
+            link(null, "מה לעשות עם הטקסט, במילים שלכם", "הכפתורים שלי") { a.open(Cat.MINE) }
             segment("translate", "לאיזו שפה לתרגם תוך כדי כתיבה", listOf("en" to "אנגלית", "he" to "עברית"), prefs.translateTarget) { prefs.translateTarget = it }
         }
     }
@@ -820,7 +849,7 @@ class BackupScreen(a: SettingsActivity) : Screen(a, Cat.BACKUP) {
     override fun build() {
         body.addView(FrameLayout(ui.ctx).apply { addView(CapIcon(ui, Cat.BACKUP.icon, Cat.BACKUP.color, ui.dp(76)), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)) }, top(20))
         section(SettingsIndex.title("backup"), null, "backup") {
-            action("המילים שנלמדו והקיצורים, כטקסט אחד. שומרים ב-Drive או בהודעה לעצמך.", ui.button("גיבוי ושיתוף", Ui.Kind.PRIMARY, "out") {
+            action("המילים שנלמדו, הקיצורים והכפתורים שלך, כטקסט אחד. שומרים ב-Drive או בהודעה לעצמך.", ui.button("גיבוי ושיתוף", Ui.Kind.PRIMARY, "out") {
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Backup.export(a, prefs))
                     .putExtra(Intent.EXTRA_SUBJECT, "גיבוי מקלדת שלי"), "איפה לשמור את הגיבוי?"))
             })

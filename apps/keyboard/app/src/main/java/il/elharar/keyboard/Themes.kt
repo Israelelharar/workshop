@@ -35,6 +35,16 @@ data class KbTheme(
     val accent2: Int = accent,
     /** Id of the background art drawn by [ThemeArt], or null. */
     val art: String? = null,
+    /** What the keys are made of ([KeyMaterials.STYLES]); null = the plain look. */
+    val keyStyle: String? = null,
+    /** Second color of the key material: grass, moss, gold corners. */
+    val keyTrim: Int = accent,
+    /** Colors of the letter keys, taken in turn; empty = made from [key]. */
+    val tones: List<Int> = emptyList(),
+    /** How strongly the picture is veiled behind the words of the strip (alpha of [bgTop]). */
+    val veil: Int = 0xB4,
+    /** Nobody looked at this theme before the user: its keys get an even patch behind the letter, whatever they are made of. */
+    val calm: Boolean = false,
 ) {
     /** True when the theme uses a decorative font that "text as image" can render. */
     val hasDecorativeFont get() = fontAsset != null || fontFile != null
@@ -116,7 +126,7 @@ object Themes {
         KbTheme("glass", "זכוכית", c(0xFF0C2438), c(0xFF0B1A2A), c(0x26FFFFFF), c(0x5CFFFFFF), c(0x12FFFFFF),
             c(0xFFFFFFFF), c(0xFFE2EEF6), c(0xFFC0D4E1), c(0xFFF2F8FC), c(0xFF0E2A40), c(0x40020A12), keyStroke = c(0x57FFFFFF),
             accent2 = c(0xFFBFE0EE), art = "orbs"),
-    )
+    ) + ThemeWorlds.THEMES
 
     const val SYSTEM_ID = "system"
 
@@ -156,7 +166,7 @@ object Themes {
             fnKey = if (t.light) 0xFFCFCFCF.toInt() else 0xFF2E2E2E.toInt(), label = ink, fnLabel = ink, hint = soft,
             accent = accent, accentLabel = if (Tint.contrast(white, accent) >= Tint.contrast(black, accent)) white else black, accent2 = accent,
             keyShadow = if (t.light) 0xFF5A5A5A.toInt() else black, keyStroke = if (t.light) 0xFF5A5A5A.toInt() else 0xFF9A9A9A.toInt(),
-            stripText = ink, chipBg = if (t.light) white else 0xFF141414.toInt(), art = null)
+            stripText = ink, chipBg = if (t.light) white else 0xFF141414.toInt(), art = null, keyStyle = null)
     }
 
     /** A neighboring hue for the end of the accent gradient, on which [ink] is still readable. */
@@ -206,7 +216,7 @@ object Themes {
 
     fun available(context: Context): List<KbTheme> {
         val f = stamFontFile(context)
-        val base = listOfNotNull(parseCustom(Prefs(context).customTheme), system(context)) + ALL
+        val base = listOfNotNull(parseCustom(Prefs(context).customTheme)) + AiThemes.all(context) + listOfNotNull(system(context)) + ALL
         return if (f != null && f.isFile && f.length() > 1000) base + KbTheme(
             STAM_ID, "קלף סת\"ם", c(0xFFEADCBF), c(0xFFDCC9A2), c(0xFFF6EBD3), c(0xFFDFCCA4), c(0xFFD3BD93),
             c(0xFF120D06), c(0xFF2A1F10), c(0xFF8F7A55), c(0xFF2A1F10), c(0xFFF6EBD3), c(0xFFC2AA7E), light = true,

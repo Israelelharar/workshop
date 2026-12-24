@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>רכבת הנוסעים</title>
+<meta name="app-icon" content="🚂">
+<meta name="theme-color" content="#1f6f5c">
+<style>
+:root{--bg:#cfe6b4;--ink:#173a2c;--soft:#3f6552;--card:#fbfff2;--hot:#d9480f;--hotink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1a2b;--ink:#eaf4ff;--soft:#9db6cf;--card:#14283e;--hot:#ffb347;--hotink:#2b1600}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{font:16px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--bg);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;user-select:none;touch-action:none}
+.hud{display:flex;align-items:center;gap:20px;padding:10px 18px 8px}
+.hud div{display:flex;align-items:baseline;gap:7px;color:var(--soft);font-weight:600}.hud b{font-size:27px;font-weight:900;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.hud button{margin-inline-start:auto;width:48px;height:48px;border-radius:16px;background:var(--card);display:grid;place-items:center}
+.hud svg{width:20px;fill:var(--ink)}
+#box{flex:1;min-height:0;display:grid;place-items:center;padding:0 8px 12px;position:relative}
+canvas{display:block;border-radius:22px}
+#over{position:absolute;inset:0;display:none;place-items:center;padding:24px}#over.show{display:grid}
+#over div{background:var(--card);border-radius:30px;padding:26px 24px 24px;text-align:center;width:100%;max-width:330px;box-shadow:0 14px 50px rgba(0,0,0,.35);animation:up .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+h1{font-size:30px;font-weight:900;line-height:1.15}#over p{color:var(--soft);margin:10px 0 20px;font-size:16.5px}
+#go{width:100%;height:58px;border-radius:19px;background:var(--hot);color:var(--hotink);font-weight:900;font-size:19px}
+</style>
+</head>
+<body>
+<div class="hud"><div><b id="n">0</b>נוסעים</div><div><b id="best">0</b>השיא</div><button id="stop" aria-label="עצירה"><svg viewBox="0 0 20 20"><path d="M4 2h4v16H4zM12 2h4v16h-4z"/></svg></button></div>
+<div id="box"><canvas id="c"></canvas><div id="over"><div><h1 id="ot"></h1><p id="op"></p><button id="go"></button></div></div></div>
+<script>
+const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d'),TAU=Math.PI*2,COL=['#ff595e','#ffca3a','#4cc9f0','#b388ff','#ff924c','#52d273','#ff77b7'];
+const dark=matchMedia('(prefers-color-scheme:dark)');
+let W=11,H=15,S=32,back,cells,dir,turns,food,rocks,smoke,p,speed,mode='home',best=0,prev=0,shake=0,ac,time=0;
+try{best=+localStorage.train||0}catch(e){}
+function tone(f,d,at=0,type='triangle',v=.12){try{ac=ac||new AudioContext();ac.resume();const o=ac.createOscillator(),k=ac.createGain(),t=ac.currentTime+at;o.type=type;o.frequency.value=f;k.gain.setValueAtTime(v,t);k.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(k).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
+const rnd=n=>Math.random()*n|0,same=(a,b)=>a.x==b.x&&a.y==b.y;
+function free(far){for(let i=0;i<400;i++){const q={x:rnd(W),y:rnd(H)},h=cells[0];if(cells.some(c=>same(c,q))||rocks.some(r=>same(r,q))||food&&same(food,q))continue;if(far&&Math.abs(q.x-h.x)+Math.abs(q.y-h.y)<5)continue;return q}return null}
+function start(){
+  const x=W>>1,y=H>>1;dir=[0,-1];turns=[];rocks=[];smoke=[];food=null;p=0;speed=4.6;shake=0;
+  cells=[0,1,2].map(i=>({x,y:y+i,a:dir,b:dir,c:i?COL[i-1]:0}));food={...free(true),c:COL[2]};mode='play';$('over').className='';hud()
+}
+const riders=()=>cells?cells.length-3:0;
+function hud(){$('n').textContent=riders();$('best').textContent=best}
+function step(){
+  const h=cells[0],d=h.b;let nx=(h.x+d[0]+W)%W,ny=(h.y+d[1]+H)%H,n={x:nx,y:ny};
+  const eat=same(n,food),body=eat?cells:cells.slice(0,-1);
+  if(body.some(c=>same(c,n))||rocks.some(r=>same(r,n)))return crash();
+  while(turns.length&&(turns[0][0]==-d[0]&&turns[0][1]==-d[1]||turns[0][0]==d[0]&&turns[0][1]==d[1]))turns.shift();
+  dir=turns.shift()||d;
+  const cols=cells.map(c=>c.c);cells.unshift({...n,a:d,b:dir});if(eat)cols.push(food.c);else cells.pop();
+  cells.forEach((c,i)=>c.c=cols[i]);
+  if(eat){tone(523,.12);tone(784,.2,.09);if(navigator.vibrate)navigator.vibrate(15);const k=riders();speed=Math.min(9,4.6+k*.13);
+    food=null;const f=free();if(!f)return crash();food={...f,c:COL[rnd(COL.length)]};if(k%4==0&&rocks.length<14){const r=free(true);if(r)rocks.push({...r,k:rnd(2)})}hud()}
+}
+function crash(){
+  mode='over';shake=1;tone(110,.5,0,'sawtooth',.14);if(navigator.vibrate)navigator.vibrate(120);const k=riders(),rec=k>best;if(rec){best=k;try{localStorage.train=best}catch(e){}}hud();
+  setTimeout(()=>show(rec?'שיא חדש!':'הרכבת נעצרה',k==1?'אספת נוסע אחד.':`אספת ${k} נוסעים.`,'עוד סיבוב'),650)
+}
+function show(t,s,b){$('ot').textContent=t;$('op').textContent=s;$('go').textContent=b;$('over').className='show'}
+const pause=()=>{if(mode!='play')return;mode='pause';show('הפסקה','הרכבת מחכה לך בתחנה.','ממשיכים')};
+$('go').onclick=()=>{tone(392,.1);tone(494,.18,.1);if(mode=='pause'){mode='play';$('over').className=''}else start()};
+$('stop').onclick=pause;document.addEventListener('visibilitychange',()=>document.hidden&&pause());
+let at=null;const want=d=>{if(mode=='play'&&turns.length<3)turns.push(d)};
+const axis=(x,y)=>Math.abs(x)>Math.abs(y)?[Math.sign(x),0]:[0,Math.sign(y)];
+$('box').onpointerdown=e=>{at={x:e.clientX,y:e.clientY,moved:0}};
+$('box').onpointermove=e=>{if(!at)return;const x=e.clientX-at.x,y=e.clientY-at.y;if(Math.hypot(x,y)>22){want(axis(x,y));at={x:e.clientX,y:e.clientY,moved:1}}};
+// A tap also steers: the train turns to the side that was touched.
+onpointerup=e=>{if(at&&!at.moved&&mode=='play'){const r=cv.getBoundingClientRect(),h=cells[0],x=e.clientX-r.left-(h.x+.5)*S,y=e.clientY-r.top-(h.y+.5)*S;want(h.b[0]?[0,Math.sign(y)||1]:[Math.sign(x)||1,0])}at=null};
+onkeydown=e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(d)want(d);else if(e.key==' ')pause()};
+const rr=(c,x,y,w,h,r)=>{c.beginPath();c.roundRect?c.roundRect(x,y,w,h,r):c.rect(x,y,w,h)};
+function ground(){
+  const n=dark.matches;back=document.createElement('canvas');back.width=cv.width;back.height=cv.height;const b=back.getContext('2d'),k=cv.width/(W*S);b.scale(k,k);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){b.fillStyle=n?((x+y)%2?'#10273d':'#122c44'):((x+y)%2?'#9fce7c':'#a8d585');b.fillRect(x*S,y*S,S+1,S+1)}
+  for(let i=0;i<W*H*.8;i++){const x=Math.random()*W*S,y=Math.random()*H*S;if(i%5){b.strokeStyle=n?'#1d4358':'#85b965';b.lineWidth=2;b.lineCap='round';b.beginPath();b.moveTo(x-3,y-4);b.lineTo(x,y);b.lineTo(x+3,y-5);b.stroke()}else{b.fillStyle=n?'#2f5d78':['#fff','#ffe08a','#ffb3c7'][i%3];for(let q=0;q<5;q++){b.beginPath();b.arc(x+Math.cos(q*TAU/5)*2.6,y+Math.sin(q*TAU/5)*2.6,1.9,0,TAU);b.fill()}}}
+}
+function size(){
+  const b=$('box'),w=b.clientWidth-16,h=b.clientHeight-12,d=Math.min(devicePixelRatio||1,3);S=Math.floor(Math.min(w/9,h/11,38));const a=Math.max(8,Math.floor(w/S)),c=Math.max(10,Math.floor(h/S));
+  if((a!=W||c!=H)&&mode!='home'){if(mode=='play')pause();S=Math.floor(Math.min(w/W,h/H))}else{W=a;H=c}
+  cv.style.width=W*S+'px';cv.style.height=H*S+'px';cv.width=W*S*d;cv.height=H*S*d;ground()
+}
+// Where a car is inside its cell: from the edge it came in by, around the middle, to the edge it leaves by.
+function place(c,t){const x=(c.x+.5)*S,y=(c.y+.5)*S,h=S/2,x0=x-c.a[0]*h,y0=y-c.a[1]*h,x1=x+c.b[0]*h,y1=y+c.b[1]*h,u=1-t;return{x:u*u*x0+2*u*t*x+t*t*x1,y:u*u*y0+2*u*t*y+t*t*y1,r:Math.atan2(u*c.a[1]+t*c.b[1],u*c.a[0]+t*c.b[0])}}
+const wrap=(q,f)=>{for(const x of [0,q.x<S?W*S:q.x>(W-1)*S?-W*S:0])for(const y of [0,q.y<S?H*S:q.y>(H-1)*S?-H*S:0]){g.save();g.translate(q.x+x,q.y+y);g.rotate(q.r||0);f();g.restore()}};
+function glow(x,y,r,c){const a=g.createRadialGradient(x,y,0,x,y,r);a.addColorStop(0,c);a.addColorStop(1,c.replace(/[\d.]+\)$/,'0)'));g.fillStyle=a;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}
+function car(c,i){
+  const n=dark.matches,w=S*.8,h=S*.62;g.fillStyle='rgba(0,20,20,.28)';rr(g,-w/2+2,-h/2+4,w,h,S*.18);g.fill();
+  if(!i){
+    if(n){const a=g.createLinearGradient(S*.3,0,S*3.4,0);a.addColorStop(0,'rgba(255,236,170,.5)');a.addColorStop(1,'rgba(255,236,170,0)');g.fillStyle=a;g.beginPath();g.moveTo(S*.3,-S*.12);g.lineTo(S*3.4,-S*1.15);g.lineTo(S*3.4,S*1.15);g.lineTo(S*.3,S*.12);g.fill()}
+    g.fillStyle='#ffd166';rr(g,S*.32,-S*.2,S*.17,S*.4,S*.06);g.fill();g.fillStyle='#22303c';rr(g,-w/2,-h/2,w,h,[S*.12,S*.28,S*.28,S*.12]);g.fill();
+    g.fillStyle='#e63946';rr(g,-w/2,-h/2,w*.42,h,S*.1);g.fill();g.fillStyle='#fff3c9';rr(g,-w*.4,-h*.28,w*.2,h*.56,S*.05);g.fill();g.fillStyle='#ffd166';g.beginPath();g.arc(S*.17,0,S*.12,0,TAU);g.fill();g.fillStyle='#10181f';g.beginPath();g.arc(S*.17,0,S*.07,0,TAU);g.fill()
+  }else{
+    g.fillStyle='#22303c';g.fillRect(w/2-2,-2,S*.24,4);g.fillStyle=c.c;rr(g,-w/2,-h/2,w,h,S*.16);g.fill();g.fillStyle='rgba(255,255,255,.28)';rr(g,-w/2+3,-h/2+3,w-6,h*.22,S*.08);g.fill();
+    g.fillStyle=n?'#fff0b3':'#fffdf5';for(const x of[-.27,0,.27]){rr(g,x*w-S*.075,-h*.12,S*.15,h*.34,S*.04);g.fill()}
+  }
+}
+function draw(){
+  const d=cv.width/(W*S),n=dark.matches,j=shake*6;g.setTransform(d,0,0,d,0,0);g.drawImage(back,0,0,W*S,H*S);g.translate(Math.sin(time*70)*j,Math.cos(time*83)*j);
+  if(cells){
+    g.lineCap='butt';
+    for(const c of cells)for(const t of[.17,.5,.83]){const q=place(c,t);g.save();g.translate(q.x,q.y);g.rotate(q.r);g.fillStyle=n?'#33465a':'#8a6a4d';g.fillRect(-S*.06,-S*.36,S*.12,S*.72);g.restore()}
+    for(const o of[-.22,.22]){g.strokeStyle=n?'#7f93a8':'#5d6b74';g.lineWidth=2;for(const c of cells){g.beginPath();for(let t=0;t<=1.01;t+=.2){const q=place(c,t),x=q.x-Math.sin(q.r)*o*S,y=q.y+Math.cos(q.r)*o*S;t?g.lineTo(x,y):g.moveTo(x,y)}g.stroke()}}
+    for(const r of rocks){const x=(r.x+.5)*S,y=(r.y+.5)*S;g.fillStyle='rgba(0,20,20,.25)';g.beginPath();g.ellipse(x+2,y+S*.34,S*.36,S*.12,0,0,TAU);g.fill();
+      if(r.k){g.fillStyle=n?'#6b7f92':'#8d99a6';g.beginPath();g.moveTo(x-S*.38,y+S*.34);g.lineTo(x-S*.28,y-S*.12);g.lineTo(x+S*.02,y-S*.36);g.lineTo(x+S*.3,y-S*.08);g.lineTo(x+S*.38,y+S*.34);g.fill();g.fillStyle='rgba(255,255,255,.25)';g.beginPath();g.moveTo(x-S*.28,y-S*.12);g.lineTo(x+S*.02,y-S*.36);g.lineTo(x-S*.02,y+S*.05);g.fill()}
+      else for(const [k,v] of[[0,.42],[-.2,.32],[-.38,.2]]){g.fillStyle=n?'#1f6f5c':'#2b7a4b';g.beginPath();g.moveTo(x,y+(k-.14)*S);g.lineTo(x+v*S,y+(k+.34)*S);g.lineTo(x-v*S,y+(k+.34)*S);g.fill();g.fillStyle='rgba(255,255,255,.12)';g.beginPath();g.moveTo(x,y+(k-.14)*S);g.lineTo(x-v*S,y+(k+.34)*S);g.lineTo(x,y+(k+.34)*S);g.fill()}}
+    if(food){const x=(food.x+.5)*S,y=(food.y+.5)*S,b=Math.abs(Math.sin(time*4))*S*.1;glow(x,y,S*(.95+Math.sin(time*4)*.12),n?'rgba(255,214,120,.55)':'rgba(255,255,255,.75)');
+      g.fillStyle='rgba(0,20,20,.25)';g.beginPath();g.ellipse(x,y+S*.38,S*.24,S*.08,0,0,TAU);g.fill();g.fillStyle=food.c;rr(g,x-S*.2,y-S*.04-b,S*.4,S*.42,S*.16);g.fill();g.fillStyle='#ffdcb8';g.beginPath();g.arc(x,y-S*.2-b,S*.18,0,TAU);g.fill();
+      g.fillStyle='#22303c';g.beginPath();g.arc(x,y-S*.25-b,S*.18,Math.PI,TAU);g.fill();g.fillRect(x-S*.25,y-S*.27-b,S*.5,S*.05);g.beginPath();g.arc(x-S*.06,y-S*.15-b,1.4,0,TAU);g.arc(x+S*.06,y-S*.15-b,1.4,0,TAU);g.fill()}
+    for(let i=cells.length-1;i>=0;i--){const q=place(cells[i],Math.min(p,1));wrap(q,()=>car(cells[i],i))}
+    for(const s of smoke){g.fillStyle=n?`rgba(190,210,230,${s.l*.3})`:`rgba(255,255,255,${s.l*.75})`;g.beginPath();g.arc(s.x,s.y,S*(.34-s.l*.2),0,TAU);g.fill()}
+  }
+}
+function loop(now){
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;time+=dt;shake=Math.max(0,shake-dt*2);
+  if(mode=='play'){p+=dt*speed;while(p>=1&&mode=='play'){p-=1;step()}if(mode!='play')p=1;if(Math.random()<dt*9){const q=place(cells[0],p);smoke.push({x:q.x+Math.cos(q.r)*S*.17,y:q.y+Math.sin(q.r)*S*.17,l:1})}}
+  if(smoke){for(const s of smoke){s.l-=dt*1.1;s.y-=dt*S*.7;s.x+=dt*S*.25}smoke=smoke.filter(s=>s.l>0)}
+  draw();requestAnimationFrame(loop)
+}
+size();start();mode='home';p=.5;hud();show('רכבת הנוסעים','אוספים נוסעים, והרכבת מתארכת. מחליקים באצבע לכיוון הנסיעה, ונזהרים מעצים, מסלעים ומהקרונות.','יוצאים לדרך');
+onresize=size;dark.onchange=ground;requestAnimationFrame(t=>{prev=t;loop(t)});
+</script>
+</body>
+</html>

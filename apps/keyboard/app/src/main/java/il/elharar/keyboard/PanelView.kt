@@ -37,7 +37,13 @@ sealed class PanelEl {
     class Body(val text: String, val boxed: Boolean = false, val maxLines: Int = 40, val tone: Tone = Tone.PLAIN) : PanelEl()
 
     /** A picture to tap (a screenshot or copied image); null bitmap = still loading. Pictures in a row scroll sideways. */
-    class Thumb(val bitmap: Bitmap?, val desc: String, val caption: String = "", val action: () -> Unit) : PanelEl()
+    class Thumb(val bitmap: Bitmap?, val desc: String, val caption: String = "", val onLong: (() -> Unit)? = null, val longLabel: String? = null,
+        /** Whole pictures in a grid instead of a row. */ val grid: Boolean = false, val action: () -> Unit) : PanelEl()
+
+    /** A picture that was made or is being changed: whole, not cropped, as large as fits. [checker]: shows what is see-through. [zoom]: a small sign that a tap makes it larger. */
+    class Picture(val bitmap: Bitmap?, val desc: String, val checker: Boolean = false, val maxH: Float = 0.62f, val zoom: Boolean = false,
+        /** Buttons beside the picture, which then takes the full height. */ val side: List<Btn> = emptyList(),
+        /** A short film in place of [bitmap]. */ val frames: List<Bitmap>? = null, val frameMs: Int = 70, val action: (() -> Unit)? = null) : PanelEl()
 
     /** PILL flows by its width, TILE and CELL sit in a grid, KEY has a fixed place ([Btn.cell]), ICON / LINK are small extras. */
     enum class Look { PILL, TILE, CELL, KEY, ICON, LINK }
@@ -69,6 +75,9 @@ sealed class PanelEl {
         val onPin: (() -> Unit)? = null, val onDelete: (() -> Unit)? = null, val action: () -> Unit,
     ) : PanelEl()
 
+    /** An answer, one of several (then [action] uses it), or [code]: left to right, in a fixed-width font. All of it is shown. */
+    class Card(val text: String, val title: String = "", val icon: String = "", val code: Boolean = false, val onCopy: (() -> Unit)? = null, val action: (() -> Unit)? = null) : PanelEl()
+
     /** Waiting for an answer: a card with shimmering lines. */
     class Loading(val text: String) : PanelEl()
     class Empty(val title: String, val text: String) : PanelEl()
@@ -91,7 +100,7 @@ class PanelView(context: Context) : View(context) {
     var big = false; set(v) {
         if (field == v) return
         field = v; dp = resources.displayMetrics.density * if (v) 1.18f else 1f
-        bodyP.textSize = 15 * dp; noteP.textSize = 12.5f * dp; tileP.textSize = 12.5f * dp; clipP.textSize = 14f * dp
+        bodyP.textSize = 15 * dp; noteP.textSize = 12.5f * dp; tileP.textSize = 12.5f * dp; clipP.textSize = 14f * dp; codeP.textSize = 13f * dp
         shimmer = null; relayout(); invalidate()
     }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -106,6 +115,7 @@ class PanelView(context: Context) : View(context) {
     private val noteP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = ui; textSize = 12.5f * dp }
     private val tileP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = medium; textSize = 12.5f * dp }
     private val clipP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = ui; textSize = 14f * dp }
+    private val codeP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = android.graphics.Typeface.MONOSPACE; textSize = 13f * dp }
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
     /** A row that scrolls sideways (pictures). Starts at the right. */
@@ -152,6 +162,7 @@ class PanelView(context: Context) : View(context) {
 
     fun setContent(list: List<PanelEl>, keepScroll: Boolean = false) {
         val held = pressed?.el as? PanelEl.Btn
+        val waited = els.any { it is PanelEl.Loading }
         els = list
         // A tap that started on the old buttons must not run after the content changed. The editing keys are the same
         // keys in the same place after a refresh, so a held arrow goes on.
@@ -159,9 +170,12 @@ class PanelView(context: Context) : View(context) {
         if (!keepScroll) { scroller.forceFinished(true); scrollY0 = 0f; lanes.clear() }
         relayout()
         if (held?.cell != null) pressed = placed.firstOrNull { it.el is PanelEl.Btn && it.el.look == PanelEl.Look.KEY && it.el.label == held.label }
+        // A picture that grows while it is drawn refreshes the panel all the time: "cancel" stays "cancel".
+        if (held?.footer == true && !dragging) pressed = placed.firstOrNull { it.fixed && it.el is PanelEl.Btn && it.el.label == held.label && it.el.footer }
         if (pressed == null) timer.removeCallbacks(repeatRunnable)
         if (pad != null) pad = list.firstOrNull { it is PanelEl.Pad } as PanelEl.Pad?
         nodes?.changed()
+        if (waited && nodes != null) ended(list)?.let { announceForAccessibility(it) }
         invalidate()
     }
 
@@ -265,7 +279,25 @@ class PanelView(context: Context) : View(context) {
                 placed += Placed(el, RectF(pad, y, w - pad, y + bh), sl)
                 y += bh + gap
             }
-            is PanelEl.Thumb -> {
+            is PanelEl.Picture -> if (el.side.isNotEmpty()) {
+                newline()
+                val b = el.bitmap; val ratio = if (b == null || b.width == 0) 1f else b.width / b.height.toFloat()
+                val bh = 44 * dp; val need = el.side.size * (bh + gap) - gap
+                val ph = min(max(need, viewH - y - 8 * dp), 300 * dp); val pw = min(ph * ratio, (w - 2 * pad) * 0.58f)
+                placed += Placed(el, RectF(w - pad - pw, y, w - pad, y + ph))
+                val right = w - pad - pw - 10 * dp; var by = y + (ph - need) / 2
+                for (s in el.side) { placed += Placed(s, RectF(pad, by, right, by + bh)); by += bh + gap }
+                y += ph + gap
+            } else {
+                newline()
+                val b = el.bitmap; val ratio = if (b == null || b.width == 0) 0.6f else b.height / b.width.toFloat()
+                val top = max(90 * dp, viewH * el.maxH); var pw = w - 2 * pad; var ph = pw * ratio
+                if (ph > top) { ph = top; pw = max(60 * dp, ph / ratio).coerceAtMost(w - 2 * pad) }
+                placed += Placed(el, RectF(w / 2 - pw / 2, y, w / 2 + pw / 2, y + ph)); y += ph + gap
+            }
+            is PanelEl.Thumb -> if (el.grid) {
+                val cols = max(4, (w / (100 * dp)).toInt()); placed += Placed(el, cell("thumb", cols, (w - 2 * pad - (cols - 1) * gap) / cols))
+            } else {
                 val tw = 76 * dp; val th = 116 * dp
                 if (lane == null) {
                     newline()
@@ -287,7 +319,7 @@ class PanelView(context: Context) : View(context) {
                 }
                 el.look == PanelEl.Look.CELL -> placed += Placed(el, cell("cell", max(3, (w / (150 * dp)).toInt()), 46 * dp))
                 else -> {
-                    val bw = if (el.full) w - 2 * pad else min(pillWidth(el), w - 2 * pad)
+                    val bw = if (el.full) w - 2 * pad else if (el.iconOnly) 56 * dp else min(pillWidth(el), w - 2 * pad)
                     if (gridKind != null || lane != null || el.full || x - bw < pad - 0.5f) newline()
                     placed += Placed(el, RectF(x - bw, y, x, y + 42 * dp))
                     x -= bw + gap
@@ -322,6 +354,17 @@ class PanelView(context: Context) : View(context) {
                 el.onPin?.let { small(if (el.pinned) "בטל נעיצה" else "נעץ", "pin", it) }
                 // A pinned card has to be unpinned first, so it can't be deleted by a slip.
                 if (!el.pinned) el.onDelete?.let { small("מחק מההיסטוריה", "trash", it) }
+            }
+            is PanelEl.Card -> {
+                newline()
+                val iw = w - 2 * pad - 28 * dp
+                val sl = if (el.code) StaticLayout.Builder.obtain(CodeText.paint(el.text, colors.warn, colors.soft, colors.accentInk), 0, el.text.length, codeP, max(10, iw.toInt()))
+                    .setTextDirection(TextDirectionHeuristics.LTR).setLineSpacing(3 * dp, 1f).setIncludePad(false).build() else layoutText(el.text, bodyP, iw, 600, gap = 3f)
+                val head = if (el.title.isEmpty() && el.onCopy == null) 13 * dp else 40 * dp
+                val r = RectF(pad, y, w - pad, y + max(head + sl.height + 13 * dp, 48 * dp))
+                placed += Placed(el, r, sl)
+                el.onCopy?.let { placed += Placed(PanelEl.Btn("העתק: ${el.title}", "copy", look = PanelEl.Look.ICON, action = it), RectF(r.left + 2 * dp, r.top, r.left + 48 * dp, r.top + 44 * dp)) }
+                y = r.bottom + gap
             }
             is PanelEl.Loading -> {
                 newline()
@@ -361,15 +404,18 @@ class PanelView(context: Context) : View(context) {
 
     /** The main action takes the free width at the right; the others shrink to icons when there is no room. */
     private fun layoutFooter(l: List<PanelEl.Btn>, w: Float, h: Float) {
-        val pad = 12 * dp; val gap = 8 * dp; val bh = 44 * dp; val top = h - bh - 8 * dp
+        var pad = 12 * dp; var gap = 8 * dp; val bh = 44 * dp; val top = h - bh - 8 * dp
         val main = l.firstOrNull { it.style == BarStyle.CHIP_ACCENT }
         val rest = l.filter { it !== main }
-        val free = w - 2 * pad - (l.size - 1) * gap
+        var free = w - 2 * pad - (l.size - 1) * gap
         val icons = rest.isNotEmpty() && (main?.let { pillWidth(it) } ?: 0f) + rest.sumOf { pillWidth(it).toDouble() } > free && rest.all { it.icon != null }
-        val rw = rest.map { if (icons) bh + 4 * dp else pillWidth(it) }
+        // Large letters on a narrow phone: the main button still says all of it.
+        val tight = icons && main != null && free - rest.size * (bh + 4 * dp) < pillWidth(main) - 14 * dp
+        if (tight) { pad = 8 * dp; gap = 6 * dp; free = w - 2 * pad - (l.size - 1) * gap }
+        val rw = rest.map { if (tight) bh else if (icons) bh + 4 * dp else pillWidth(it) }
         var x = w - pad
         fun put(b: PanelEl.Btn, bw: Float) { placed += Placed(b, RectF(x - bw, top, x, top + bh), fixed = true, text = if (icons && b !== main) "" else b.label); x -= bw + gap }
-        main?.let { put(it, max(pillWidth(it).coerceAtMost(free), free - rw.sum())) }
+        main?.let { put(it, if (rest.isEmpty()) free else max(free - rw.sum(), 60 * dp)) }
         for ((i, b) in rest.withIndex()) put(b, rw[i])
     }
 
@@ -423,16 +469,18 @@ class PanelView(context: Context) : View(context) {
     private fun drawOne(c: Canvas, p: Placed) {
         val r = p.rect; val u = colors
         val down = p === pressed
-        val shrink = down && (p.el is PanelEl.ThemeCard || p.el is PanelEl.Btn && p.el.look != PanelEl.Look.ICON && p.el.look != PanelEl.Look.LINK)
+        val shrink = down && (p.el is PanelEl.ThemeCard || p.el is PanelEl.Card || p.el is PanelEl.Btn && p.el.look != PanelEl.Look.ICON && p.el.look != PanelEl.Look.LINK)
         if (shrink) { c.save(); c.scale(0.965f, 0.965f, r.centerX(), r.centerY()) }
         when (val el = p.el) {
             is PanelEl.Title -> {
                 tp.typeface = bold; tp.textSize = 13.5f * dp; tp.color = if (el.group) u.accentInk else u.soft; tp.textAlign = Paint.Align.RIGHT
                 var x = r.right - 3 * dp
                 if (el.icon != null) { Icons.draw(c, el.icon, x - 9 * dp, r.centerY(), 18 * dp, tp.color); x -= 25 * dp }
-                c.drawText(el.text, x, Draw.base(r.centerY(), tp), tp)
+                val beside = el.btn?.let { b -> noteP.measureText(b.label) + (if (b.icon != null) 54 else 34) * dp } ?: 0f
+                c.drawText(Draw.fitStart(el.text, x - r.left - beside, tp), x, Draw.base(r.centerY(), tp), tp)
             }
             is PanelEl.Body -> drawBody(c, el, p)
+            is PanelEl.Picture -> drawPicture(c, el, r)
             is PanelEl.Thumb -> drawThumb(c, el, r, down)
             is PanelEl.Btn -> drawBtn(c, el, p, down)
             is PanelEl.ThemeCard -> drawTheme(c, el, r)
@@ -452,6 +500,7 @@ class PanelView(context: Context) : View(context) {
                 val room = r.right - 33 * dp - left
                 if (room > 64 * dp || tp.measureText(el.note) <= room) c.drawText(Draw.fitStart(el.note, room, tp), r.right - 33 * dp, Draw.base(fy, tp), tp)
             }
+            is PanelEl.Card -> drawCard(c, el, p, down)
             is PanelEl.Loading -> drawLoading(c, el, r)
             is PanelEl.Empty -> {
                 c.save(); c.scale(0.8f, 0.8f, r.centerX(), r.top + 42 * dp); drawEmptyArt(c, r.centerX(), r.top + 42 * dp); c.restore()
@@ -476,6 +525,23 @@ class PanelView(context: Context) : View(context) {
         noteP.color = color; bodyP.color = color
         if (el.tone == PanelEl.Tone.WARN) Icons.draw(c, "warn", r.right - inset - 8 * dp, r.top + (if (el.boxed) 22 else 11) * dp, 17 * dp, color)
         c.save(); c.translate(r.left + inset, r.top + if (el.boxed) 13 * dp else 2 * dp); p.layout?.draw(c); c.restore()
+    }
+
+    private fun drawCard(c: Canvas, el: PanelEl.Card, p: Placed, down: Boolean) {
+        val r = p.rect; val u = colors; val rad = 16 * dp
+        surface.card(c, r, rad, theme)
+        if (el.code) surface.fill(c, r, rad, KeyboardView.withAlpha(theme.label, 0x0C))
+        if (down && el.action != null) surface.fill(c, r, rad, u.pressed)
+        if (el.action != null) surface.stroke(c, r, rad, KeyboardView.withAlpha(u.accentInk, 0x70), 1.3f * dp)
+        val head = el.title.isNotEmpty() || el.onCopy != null
+        if (head) {
+            var x = r.right - 14 * dp
+            if (el.icon.isNotEmpty()) { Icons.draw(c, el.icon, x - 9 * dp, r.top + 21 * dp, 18 * dp, u.accentInk); x -= 26 * dp }
+            tp.typeface = bold; tp.textSize = 13 * dp; tp.color = u.accentInk; tp.textAlign = Paint.Align.RIGHT
+            c.drawText(Draw.fitStart(el.title, x - r.left - 52 * dp, tp), x, Draw.base(r.top + 21 * dp, tp), tp)
+        }
+        bodyP.color = u.ink; codeP.color = u.ink
+        c.save(); c.translate(r.left + 14 * dp, r.top + (if (head) 40 else 13) * dp); p.layout?.draw(c); c.restore()
     }
 
     private fun drawBtn(c: Canvas, el: PanelEl.Btn, p: Placed, down: Boolean) {
@@ -545,17 +611,42 @@ class PanelView(context: Context) : View(context) {
                 val fg = when { el.style == BarStyle.CHIP_DANGER -> 0xFFFFFFFF.toInt(); accent -> u.onAccent; else -> u.ink }
                 when { el.style == BarStyle.CHIP_DANGER -> surface.fill(c, r, rad, u.danger); accent -> surface.accent(c, r, rad, u); else -> surface.card(c, r, rad, theme) }
                 if (down) surface.fill(c, r, rad, u.pressed)
-                val label = if (p.fixed) p.text else el.label
+                val label = if (p.fixed) p.text else if (el.iconOnly) "" else el.label
                 if (label.isEmpty()) { Icons.draw(c, el.icon ?: "", r.centerX(), r.centerY(), 20 * dp, fg); return }
                 tp.typeface = medium; tp.textSize = 14 * dp; tp.color = fg; tp.textAlign = Paint.Align.RIGHT
-                val s = Draw.fitStart(label, r.width() - 28 * dp - (if (el.icon != null) 24 * dp else 0f), tp)
+                // Little room (a narrow phone): the icon goes first, then the letters get a bit smaller.
+                val icon = el.icon != null && (!p.fixed || tp.measureText(label) <= r.width() - 44 * dp)
+                val room = r.width() - (if (icon) 44 else 20) * dp
+                if (p.fixed) tp.measureText(label).let { if (it > room) tp.textSize *= max(0.8f, room / it) }
+                val s = Draw.fitStart(label, r.width() - (if (icon) 52 else if (p.fixed) 18 else 28) * dp, tp).let { if (p.fixed && icon) label else it }
                 // Icon and label are centered together.
-                val iw = if (el.icon != null) 25 * dp else 0f
+                val iw = if (icon) 25 * dp else 0f
                 val x = r.centerX() + (tp.measureText(s) + iw) / 2
-                if (el.icon != null) Icons.draw(c, el.icon, x - 9 * dp, r.centerY(), 18 * dp, fg)
+                if (icon) Icons.draw(c, el.icon ?: "", x - 9 * dp, r.centerY(), 18 * dp, fg)
                 c.drawText(s, x - iw, Draw.base(r.centerY(), tp), tp)
             }
         }
+    }
+
+    private fun drawPicture(c: Canvas, el: PanelEl.Picture, r: RectF) {
+        val rad = 14 * dp; val film = el.frames?.takeIf { it.isNotEmpty() && Draw.animates(this, animations) }
+        val b = film?.get((SystemClock.uptimeMillis() / el.frameMs % film.size).toInt()) ?: el.bitmap
+        if (film != null) postInvalidateDelayed(el.frameMs.toLong())
+        c.save(); clip.reset(); clip.addRoundRect(r, rad, rad, Path.Direction.CW); c.clipPath(clip)
+        if (b == null || b.isRecycled) { surface.fill(c, r, rad, colors.groupBg); Icons.draw(c, "image", r.centerX(), r.centerY(), 30 * dp, colors.soft) }
+        else {
+            if (el.checker) {
+                paint.color = 0xFFFFFFFF.toInt(); c.drawRect(r, paint); paint.color = 0xFFE4E7EC.toInt(); val q = 9 * dp
+                var row = 0; var y = r.top; while (y < r.bottom) { var x = r.left + (row % 2) * q; while (x < r.right) { c.drawRect(x, y, x + q, y + q, paint); x += 2 * q }; y += q; row++ }
+            }
+            paint.color = 0xFF000000.toInt(); paint.isFilterBitmap = true
+            val s = min(r.width() / b.width, r.height() / b.height)
+            r1.set(r.centerX() - b.width * s / 2, r.centerY() - b.height * s / 2, r.centerX() + b.width * s / 2, r.centerY() + b.height * s / 2)
+            c.drawBitmap(b, null, r1, paint)
+        }
+        c.restore()
+        surface.stroke(c, r, rad, KeyboardView.withAlpha(theme.label, 0x30), dp)
+        if (el.zoom && b != null) { paint.color = 0xC4101216.toInt(); c.drawCircle(r.left + 18 * dp, r.bottom - 18 * dp, 13 * dp, paint); Icons.draw(c, "search", r.left + 18 * dp, r.bottom - 18 * dp, 15 * dp, 0xFFFFFFFF.toInt()) }
     }
 
     private fun drawThumb(c: Canvas, el: PanelEl.Thumb, r: RectF, down: Boolean) {
@@ -567,7 +658,7 @@ class PanelView(context: Context) : View(context) {
             c.save()
             clip.reset(); clip.addRoundRect(r, rad, rad, Path.Direction.CW); c.clipPath(clip)
             // Center-crop the picture into the tile.
-            val s = max(r.width() / b.width, r.height() / b.height)
+            val sx = r.width() / b.width; val sy = r.height() / b.height; val s = if (el.grid && b.hasAlpha()) min(sx, sy) * 0.92f else max(sx, sy)
             r1.set(r.centerX() - b.width * s / 2, r.centerY() - b.height * s / 2, r.centerX() + b.width * s / 2, r.centerY() + b.height * s / 2)
             paint.color = 0xFF000000.toInt(); paint.isFilterBitmap = true
             c.drawBitmap(b, null, r1, paint)
@@ -670,11 +761,13 @@ class PanelView(context: Context) : View(context) {
     private fun actionOf(el: PanelEl): (() -> Unit)? = when (el) {
         is PanelEl.Btn -> if (el.enabled) el.action else null
         is PanelEl.Thumb -> el.action
+        is PanelEl.Picture -> el.action
         is PanelEl.ThemeCard -> el.action
         is PanelEl.Clip -> el.action
+        is PanelEl.Card -> el.action
         else -> null
     }
-    private fun longOf(el: PanelEl): (() -> Unit)? = when (el) { is PanelEl.Btn -> el.onLong; is PanelEl.Clip -> el.onPin; else -> null }
+    private fun longOf(el: PanelEl): (() -> Unit)? = when (el) { is PanelEl.Btn -> el.onLong; is PanelEl.Clip -> el.onPin; is PanelEl.Thumb -> el.onLong; else -> null }
 
     private fun hit(x: Float, y: Float): Placed? = placed.lastOrNull { p ->
         (p.el is PanelEl.Pad || actionOf(p.el) != null) && (p.fixed || y < viewH) && touchRect(p, r1).contains(x, y)
@@ -776,6 +869,12 @@ class PanelView(context: Context) : View(context) {
     // ---------------- TalkBack ----------------
 
     private var nodes: A11yNodes? = null
+    /** For who can't see that the waiting is over: what came. null = still being made (it can be cancelled). */
+    private fun ended(l: List<PanelEl>): String? = if (l.any { it is PanelEl.Loading || it is PanelEl.Btn && it.label == "ביטול" }) null else
+        l.firstNotNullOfOrNull { e -> when (e) {
+            is PanelEl.Body -> if (e.tone == PanelEl.Tone.WARN) e.text else if (e.tone == PanelEl.Tone.RESULT) "התשובה מוכנה: " + e.text else null
+            is PanelEl.Card -> "התשובה מוכנה: " + e.text; is PanelEl.Picture -> e.desc; else -> null
+        } }?.take(400)
     override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = nodes ?: object : A11yNodes(this) {
         override fun items() = placed.map { p ->
             val r = Rect(); touchRect(p, RectF()).roundOut(r)
@@ -783,10 +882,12 @@ class PanelView(context: Context) : View(context) {
             when (el) {
                 is PanelEl.Title -> A11yItem(el.text, r, clickable = false, heading = true)
                 is PanelEl.Body -> A11yItem(el.text, r, clickable = false)
-                is PanelEl.Thumb -> A11yItem(listOf(el.desc, el.caption).filter { it.isNotEmpty() }.joinToString(", "), r)
+                is PanelEl.Thumb -> A11yItem(listOf(el.desc, el.caption).filter { it.isNotEmpty() }.joinToString(", "), r, longLabel = el.longLabel)
+                is PanelEl.Picture -> A11yItem(el.desc, r, clickable = el.action != null)
                 is PanelEl.Btn -> A11yItem(el.label, r, on = el.on ?: if (el.look == PanelEl.Look.CELL) el.style == BarStyle.CHIP_ACCENT else null, enabled = el.enabled)
                 is PanelEl.ThemeCard -> A11yItem("ערכת נושא ${el.theme.name}", r, on = el.selected)
                 is PanelEl.Clip -> A11yItem("${el.text}, ${el.note}" + if (el.pinned) ", נעוץ" else "", r, longLabel = if (el.onPin == null) null else if (el.pinned) "ביטול נעיצה" else "נעיצה")
+                is PanelEl.Card -> A11yItem(listOf(el.title, el.text).filter { it.isNotEmpty() }.joinToString(". "), r, clickable = el.action != null)
                 is PanelEl.Loading -> A11yItem(el.text, r, clickable = false)
                 is PanelEl.Empty -> A11yItem("${el.title}. ${el.text}", r, clickable = false)
                 is PanelEl.Pad -> A11yItem(el.hint, r, clickable = false)

@@ -249,7 +249,7 @@ class VoiceAndChatTest {
     @Test fun aCopiedKeyIsNeverSentToTheAi() = FakeAiServer().use { srv ->
         start(prefs = aiOn); wire(srv)
         for (k in listOf("sk-ant-api03-abcdefgh1234", "המפתח: gsk_abcdefgh12345", "Zk3vQ9xLm2Pt7RwB5nYc8HdE")) {
-            copy(k); svc.openToolsForTest(); tap("הצע תשובה"); idle(300); Thread.sleep(50)
+            copy(k); svc.openToolsForTest(); if (els().none { it is PanelEl.Btn && it.label == "הצע תשובה" }) tap("עוד פעולות"); tap("הצע תשובה"); idle(300); Thread.sleep(50)
             assertTrue(els().any { it is PanelEl.Body && it.text.contains("נראה כמו מפתח") })
             assertTrue(els().none { it is PanelEl.Body && it.text.contains(k) }); tap("סגור")
             assertTrue(strip().none { it.label.contains(k.take(8)) })
@@ -262,7 +262,7 @@ class VoiceAndChatTest {
 
     @Test fun aCopiedMessageIsShownBeforeItIsSent() = FakeAiServer().use { srv ->
         start(prefs = aiOn); wire(srv); copy("מתי אתה מגיע?")
-        svc.openToolsForTest(); tap("הצע תשובה"); idle(300); Thread.sleep(50)
+        svc.openToolsForTest(); if (els().none { it is PanelEl.Btn && it.label == "הצע תשובה" }) tap("עוד פעולות"); tap("הצע תשובה"); idle(300); Thread.sleep(50)
         assertEquals(0, srv.requests); assertTrue(els().any { it is PanelEl.Body && it.text == "מתי אתה מגיע?" })
         tap("כן, הצע תשובה"); until { els().any { it is PanelEl.Btn && it.label == "העתק" } }
         assertTrue(JSONObject(srv.body).toString().contains("מתי אתה מגיע?"))

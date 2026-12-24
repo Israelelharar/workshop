@@ -189,7 +189,7 @@ class PanelRenderTest {
             fun btn(l: String) = svc.panelForTest().elementsForTest().filterIsInstance<PanelEl.Btn>().first { it.label == l }.let { it.action(); idle() }
             val cm = app.getSystemService(android.content.ClipboardManager::class.java)
             cm.setPrimaryClip(android.content.ClipData.newPlainText("t", "היי, מתי אתה מגיע היום? כדאי להביא גם שתייה"))
-            svc.openToolsForTest(); btn("הצע תשובה"); render("ask_confirm_$t"); btn("ביטול")
+            svc.openToolsForTest(); if (svc.panelForTest().elementsForTest().none { it is PanelEl.Btn && it.label == "הצע תשובה" }) btn("עוד פעולות"); btn("הצע תשובה"); render("ask_confirm_$t"); btn("ביטול")
             cm.setPrimaryClip(android.content.ClipData.newPlainText("t", "sk-ant-api03-abcdefgh12345")); btn("הצע תשובה"); render("ask_key_$t"); btn("סגור")
             ic.commitText("אני בדרך", 1); btn("שאל AI"); render("ask_box_$t")
             svc.onText("מה דעתך"); svc.onKey(svc.keyboardForTest().layout.rows.flatMap { it.keys }.first { it.code == Codes.ENTER })

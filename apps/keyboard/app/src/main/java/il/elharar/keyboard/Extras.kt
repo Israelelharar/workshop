@@ -29,6 +29,7 @@ import java.io.FileOutputStream
 /** Opt-in clipboard history (max 20). Pinned items stay at the top and are never pushed out. */
 /** Keys and tokens that must never leave the phone, be kept or be shown, wherever they were copied from. */
 object Secrets {
+    const val IN_WISH = "בבקשה, או בסגנון הכתיבה שבהגדרות, יש משהו שנראה כמו מפתח או סיסמה. לכן שום דבר לא נשלח."
     /** The public starts of known keys: Claude, OpenAI, Groq, Google, GitHub, Slack, AWS; signed tokens; key files. */
     private val KNOWN = Regex("(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_-]{8,}|AQ\\.[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\\w{16,}|" +
         "xox[abprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})|-----BEGIN [A-Z ]*PRIVATE KEY")

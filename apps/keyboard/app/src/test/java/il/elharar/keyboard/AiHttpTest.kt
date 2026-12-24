@@ -322,4 +322,50 @@ class AiHttpTest {
         assertNull(r); assertEquals("חסום בשדה הזה", e)
         assertEquals("", gotPath) // the server never heard from us
     }
+
+    // ---------- things to create ----------
+
+    private fun make(c: AiClient, ask: AiAsk): Pair<String?, String?> {
+        var res: Pair<String?, String?>? = null
+        c.make(ask, { true }) { r, e -> res = r to e }
+        val end = System.currentTimeMillis() + 5000
+        while (res == null && System.currentTimeMillis() < end) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
+        return res!!
+    }
+
+    @Test fun anAnswerThatComesPieceByPieceIsPutTogether() = FakeAiServer().use { srv ->
+        val c = client(AiProvider.CLAUDE); c.claudeBase = srv.base; srv.type = "text/event-stream; charset=utf-8"
+        fun ev(j: String) = "event: x\ndata: $j\n\n"
+        val start = ev("""{"type":"message_start","message":{}}""") + ev("""{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hm"}}""") + ev("""{"type":"ping"}""")
+        fun piece(t: String) = ev("""{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"$t"}}""")
+        fun stop(why: String) = ev("""{"type":"message_delta","delta":{"stop_reason":"$why"}}""") + ev("""{"type":"message_stop"}""")
+        srv.reply = start + piece("<svg>") + piece("שלום</svg>") + stop("end_turn")
+        val told = ArrayList<Int>(); val ask = AiAsk("s", "a cat", maxTokens = 32_000, progress = { told += it })
+        assertEquals("<svg>שלום</svg>", make(c, ask).first)
+        val b = JSONObject(srv.body); assertTrue(b.getBoolean("stream")); assertEquals(32_000, b.getInt("max_tokens")); assertEquals("low", b.getJSONObject("output_config").getString("effort"))
+        assertTrue("progress is told", told.isNotEmpty())
+        srv.reply = start + piece("half") + stop("max_tokens"); assertTrue(make(c, ask).second!!.contains("נחתכה"))
+        srv.reply = start + piece("half"); assertTrue("the line was cut", make(c, ask).second!!.contains("החיבור"))
+        srv.reply = start + ev("""{"type":"error","error":{"type":"overloaded_error","message":"x"}}"""); assertTrue(make(c, ask).second!!.contains("עמוס"))
+    }
+
+    @Test fun picturesGoAlongInTheShapeOfEveryProvider() {
+        val ask = AiAsk("s", "what is this", images = listOf(byteArrayOf(1, 2, 3)))
+        reply = claudeOk; make(client(AiProvider.CLAUDE), ask)
+        val p = JSONObject(gotBody).getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        assertEquals("AQID", p.getJSONObject(0).getJSONObject("source").getString("data")); assertEquals("image/jpeg", p.getJSONObject(0).getJSONObject("source").getString("media_type"))
+        assertEquals("what is this", p.getJSONObject(1).getString("text"))
+        make(client(AiProvider.GEMINI), ask); assertTrue(gotBody.contains("inlineData") && gotBody.contains("AQID"))
+        make(client(AiProvider.OPENAI), ask); assertTrue(JSONObject(gotBody).toString().replace("\\/", "/").contains("data:image/jpeg;base64,AQID"))
+        status = 400; reply = """{"error":{"message":"messages[1].content must be a string"}}"""
+        assertTrue(make(client(AiProvider.OPENAI), ask).second!!.contains("לראות תמונות"))
+    }
+
+    @Test fun aCancelledRequestSaysNothing() = FakeAiServer().use { srv ->
+        val c = client(AiProvider.CLAUDE); c.claudeBase = srv.base; srv.delayMs = 400; srv.reply = claudeOk
+        val ask = AiAsk("s", "u"); var called = false
+        c.make(ask, { true }) { _, _ -> called = true }
+        shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(100); ask.cancel(); Thread.sleep(500); shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(called)
+    }
 }

@@ -119,7 +119,7 @@ class SettingsActivity : Activity() {
         Cat.FEEL -> FeelScreen(this); Cat.CLIP -> ClipScreen(this); Cat.AI -> AiScreen(this); Cat.SHORTCUTS -> ShortcutsScreen(this)
         Cat.BACKUP -> BackupScreen(this); Cat.HELP -> HelpScreen(this); Cat.ABOUT -> AboutScreen(this); Cat.STUDIO -> StudioScreen(this)
         Cat.CHECK -> CheckScreen(this); Cat.NEW -> NewScreen(this); Cat.SEARCH -> SearchScreen(this)
-        Cat.BAR -> BarScreen(this); Cat.ACCESS -> AccessScreen(this)
+        Cat.BAR -> BarScreen(this); Cat.FX -> FxScreen(this); Cat.ACCESS -> AccessScreen(this); Cat.MINE -> MineScreen(this)
     }
 
     /** [dir]: 1 = going in, -1 = going back, 0 = no transition. */

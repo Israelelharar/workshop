@@ -103,7 +103,7 @@ object ThemeArt {
     }
 
     /** The phone needs memory. Views that still want a scene ask for it again. */
-    @Synchronized fun clear() = cache.clear()
+    @Synchronized fun clear() { cache.clear(); KeySprites.clear() }
 
     private fun make(t: KbTheme, w: Int, h: Int, view: View?) {
         val key = SceneKey(t.art!!, t.bgBottom, w, h)
@@ -166,6 +166,7 @@ object ThemeArt {
             "wash" -> s.wash()
             "citrus" -> s.citrus()
             "orbs" -> s.orbs()
+            else -> ThemeWorlds.paint(c, t, w, h)
         }
         p.shader = null
     }
@@ -750,6 +751,7 @@ object ThemeMini {
     private val k = RectF()
     private val clip = Path()
     private val form = Path()
+    private val material by lazy { KeyMaterials() }
     private val kit = Any()
 
     /** Draws it now, whatever it takes. */
@@ -769,6 +771,11 @@ object ThemeMini {
         e.seen = true
         if (e.bmp != null) c.drawBitmap(e.bmp, null, r, blit)
     }
+
+    /** One preview to keep, not from the list of small ones. Not on the main thread. Null = no memory. */
+    fun picture(t: KbTheme, w: Int, h: Int, context: Context): Bitmap? = try {
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { synchronized(kit) { render(Canvas(it), w.toFloat(), h.toFloat(), t, Themes.labelFont(context, t)) } }
+    } catch (_: Throwable) { null }
 
     @Synchronized private fun find(t: KbTheme, w: Int, h: Int, font: Typeface): Entry? {
         for (i in cache.indices) { val q = cache[i].key; if (q.w == w && q.h == h && q.font === font && q.t == t) return cache[i] }
@@ -805,8 +812,14 @@ object ThemeMini {
         val rows = arrayOf("קראטופ", "שדגעחל", "זסבמצת")
         val top = h * 0.215f; val rh = (h - top - pad * 0.7f) / 4; val gap = w * 0.011f
         p.textAlign = Paint.Align.CENTER
-        fun key(l: Float, tt: Float, r: Float, b: Float, kind: Int) {
+        fun key(l: Float, tt: Float, r: Float, b: Float, kind: Int, row: Int = 4, col: Int = 0) {
             k.set(l + gap, tt + gap, r - gap, b - gap); val rad = min(k.height() * 0.24f, w * 0.03f)
+            if (t.keyStyle != null && t.keyStyle != "glass") {
+                // The real thing, a bit smaller: a unit is about a dp on a keyboard of this width.
+                val q = w / 330f; val f = KeyForm(RectF(k), KeyMaterials.shape(t.keyStyle, "soft"), q); val role = KeyRole(arrayOf(KeyKind.CHAR, KeyKind.FUNCTION, KeyKind.ENTER, KeyKind.SPACE)[kind], row, col)
+                c.save(); c.clipOutPath(f.cap); p.color = t.keyShadow; c.translate(0f, 1.4f * q); c.drawPath(if (f.depth > 0f) f.wall else f.cap, p); c.restore()
+                material.under(c, t, t.keyStyle, role, f, q); material.over(c, t, t.keyStyle, role, f, q, false); return
+            }
             form.rewind(); form.addRoundRect(k, rad, rad, Path.Direction.CW)
             c.save(); c.clipOutPath(form); p.color = t.keyShadow; c.drawRoundRect(k.left, k.top + h * 0.011f, k.right, k.bottom + h * 0.011f, rad, rad, p); c.restore()
             if (kind == 2) { p.shader = LinearGradient(k.left, k.top, k.right, k.bottom, t.accent, t.accent2, Shader.TileMode.CLAMP); p.color = Color.BLACK } else p.color = if (kind == 1) t.fnKey else t.key
@@ -819,13 +832,13 @@ object ThemeMini {
             val kw = (w - 2 * pad - 2 * inset) / n
             for (i in 0 until n) {
                 val x = pad + inset + i * kw; val y = top + ri * rh
-                key(x, y, x + kw, y + rh, 0)
+                key(x, y, x + kw, y + rh, 0, ri + 1, i)
                 p.color = t.label; p.typeface = font; p.textSize = rh * 0.60f * t.labelScale
                 c.drawText(rows[ri], i, i + 1, x + kw / 2, y + rh * 0.69f, p)
             }
         }
         val y = top + 3 * rh; val iw = w - 2 * pad
-        key(pad, y, pad + iw * 0.2f, y + rh, 1); key(pad + iw * 0.2f, y, pad + iw * 0.76f, y + rh, 0); key(pad + iw * 0.76f, y, pad + iw, y + rh, 2)
+        key(pad, y, pad + iw * 0.2f, y + rh, 1); key(pad + iw * 0.2f, y, pad + iw * 0.76f, y + rh, if (t.keyStyle == null) 0 else 3); key(pad + iw * 0.76f, y, pad + iw, y + rh, 2)
         Icons.draw(c, "enter", pad + iw * 0.88f, y + rh / 2, rh * 0.52f, t.accentLabel)
         c.restore()
         // a hairline so light themes keep an edge on a light page

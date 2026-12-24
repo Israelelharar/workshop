@@ -82,6 +82,8 @@ class TopBar(context: Context) : View(context) {
     private val fitted = ArrayList<String>()
     /** Text size of each word: a long one is made a little smaller before it is cut. */
     private val sizes = ArrayList<Float>()
+    /** Room kept free at the right end, for the companion ([BuddyView]). */
+    var inset = 0; set(v) { if (field != v) { field = v; layoutItems(); nodes?.changed(); invalidate() } }
     /** Larger words, icons and strip. */
     var big = false; set(v) { if (field != v) { field = v; layoutItems(); requestLayout(); invalidate() } }
     private val k get() = if (big) BIG else 1f
@@ -175,7 +177,7 @@ class TopBar(context: Context) : View(context) {
 
     private fun layoutItems() {
         rects.clear(); fitted.clear(); sizes.clear()
-        val w = width.toFloat(); val h = height.toFloat()
+        val w = width.toFloat() - inset; val h = height.toFloat()
         if (w <= 0) return
         val fixed = items.sumOf { if (it.weight > 0) 0.0 else contentWidth(it).toDouble() }.toFloat()
         val weights = items.sumOf { it.weight.toDouble() }.toFloat()
@@ -217,7 +219,7 @@ class TopBar(context: Context) : View(context) {
         contentW = x + 4 * dp
         scrollX0 = scrollX0.coerceIn(0f, maxScroll())
     }
-    private fun maxScroll() = max(0f, contentW - width)
+    private fun maxScroll() = max(0f, contentW - (width - inset))
 
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) { scrollX0 = scroller.currX.toFloat().coerceIn(0f, maxScroll()); postInvalidateOnAnimation() }
@@ -252,6 +254,7 @@ class TopBar(context: Context) : View(context) {
             }
         }
         c.save()
+        if (inset > 0) c.clipRect(0, 0, width - inset, height)
         c.translate(-scrollX0, 0f)
         val moving = Draw.animates(this, animateItems)
         val fade = if (changedAt == 0L) 1f else ((SystemClock.uptimeMillis() - changedAt) / FADE_MS).coerceIn(0f, 1f)
@@ -259,7 +262,7 @@ class TopBar(context: Context) : View(context) {
         // On a drawn scene the toolbar sits on one frosted bar, single icons and words each on their own patch of it.
         val veil = theme.art != null && bgImage == null
         val bar = veil && items.isNotEmpty() && items.all { it.style == BarStyle.ICON }
-        if (bar && rects.isNotEmpty()) { tmpRect.set(rects.first().left, 5 * dp, rects.last().right, height - 5 * dp); surface.fill(c, tmpRect, 14 * dp, KeyboardView.withAlpha(theme.bgTop, VEIL)) }
+        if (bar && rects.isNotEmpty()) { tmpRect.set(rects.first().left, 5 * dp, rects.last().right, height - 5 * dp); surface.fill(c, tmpRect, 14 * dp, KeyboardView.withAlpha(theme.bgTop, theme.veil)) }
         for (i in items.indices) {
             val r = rects.getOrNull(i) ?: continue
             if (r.right < scrollX0 || r.left > scrollX0 + width) continue
@@ -283,7 +286,7 @@ class TopBar(context: Context) : View(context) {
             else -> return // chips and fields have their own background
         }
         tmpRect.set(r.centerX() - hw, 6 * dp, r.centerX() + hw, r.bottom - 6 * dp)
-        surface.fill(c, tmpRect, 12 * dp, KeyboardView.withAlpha(theme.bgTop, VEIL))
+        surface.fill(c, tmpRect, 12 * dp, KeyboardView.withAlpha(theme.bgTop, theme.veil))
     }
 
     private fun drawIcon(c: Canvas, it: BarItem, r: RectF, down: Boolean) {
@@ -386,7 +389,7 @@ class TopBar(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 vt?.addMovement(e)
-                if (!dragging && abs(e.x - downX) > 10 * dp && contentW > width) { dragging = true; pressed = -1; handler.removeCallbacks(longRunnable) }
+                if (!dragging && abs(e.x - downX) > 10 * dp && contentW > width - inset) { dragging = true; pressed = -1; handler.removeCallbacks(longRunnable) }
                 if (dragging) { scrollX0 = (scrollX0 - (e.x - lastX)).coerceIn(0f, maxScroll()); invalidate() }
                 lastX = e.x
             }
@@ -454,7 +457,6 @@ class TopBar(context: Context) : View(context) {
     companion object {
         const val WARN = "⚠"
         /** How much of the drawn scene the strip's text and icons cover. */
-        private const val VEIL = 0xB4
         private const val FADE_MS = 90f
         private const val BIG = 1.22f
         val ICON_NAMES = mapOf(

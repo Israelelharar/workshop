@@ -11,8 +11,8 @@ android {
         applicationId = "il.elharar.keyboard"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "4.4.1"
+        versionCode = 34
+        versionName = "5.0.0"
     }
 
     buildTypes {
@@ -30,7 +30,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "2g"; it.maxParallelForks = (findProperty("forks") as String?)?.toInt() ?: 3 }
+        // Pictures drawn in tests live outside the Java heap and pile up: a fresh process every few classes keeps the memory bounded.
+        unitTests.all { it.maxHeapSize = "1536m"; it.setForkEvery(8L); it.maxParallelForks = (findProperty("forks") as String?)?.toInt() ?: 3 }
     }
     lint { abortOnError = false }
 }

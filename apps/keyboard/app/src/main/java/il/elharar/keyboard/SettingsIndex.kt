@@ -8,6 +8,7 @@ enum class Cat(val id: String, val title: String, val icon: String, val color: I
     BAR("bar", "סרגל הכלים", "grid", 0xFF4E5BD0.toInt()),
     ACCESS("access", "נגישות", "access", 0xFF00838F.toInt()),
     FEEL("feel", "קול ורטט", "sound", 0xFFE2602A.toInt()),
+    FX("fx", "אפקטים וצלילים", "burst", 0xFFC2388F.toInt()),
     CLIP("clip", "העתקה וצילומי מסך", "clipboard", 0xFFB96E00.toInt()),
     AI("ai", "בינה מלאכותית ותרגום", "ai", 0xFFB63CC4.toInt()),
     SHORTCUTS("shortcuts", "קיצורים ומילים", "bolt", 0xFF1583BD.toInt()),
@@ -16,6 +17,7 @@ enum class Cat(val id: String, val title: String, val icon: String, val color: I
     ABOUT("about", "אודות ורישיונות", "info", 0xFF5A6577.toInt()),
     // Reached from other screens, not from the grid.
     STUDIO("studio", "סטודיו הערכות", "wand", 0xFF7657E8.toInt(), false),
+    MINE("mine", "הכפתורים שלי", "wand", 0xFFB63CC4.toInt(), false),
     CHECK("check", "בדיקה ודיווח", "done", 0xFFDB4167.toInt(), false),
     NEW("new", "מה חדש", "gift", 0xFF2F6BFF.toInt(), false),
     SEARCH("search", "חיפוש", "search", 0xFF2F6BFF.toInt(), false);
@@ -78,6 +80,12 @@ object SettingsIndex {
 
         Entry(Cat.FEEL, "voice_long", "להמשיך להקשיב בין משפטים", "הקלטה ארוכה רצופה מיקרופון נעצר דיבור"),
 
+        Entry(Cat.FX, "fx", "אפקט בלחיצה", "אפקטים ניצוצות בועות קוביות קונפטי ברק לבבות דיו פיקסלים כוכבים אש חלקיקים effects הנפשה"),
+        Entry(Cat.FX, "fx_moments", "רגעים מיוחדים", "גל שליחה אנטר חגיגה 100 מילים אימוג'י עולה"),
+        Entry(Cat.FX, "buddy", "חבר למקלדת", "דמות חיה חתול רובוט דרקון תמנון רוח קובייה חמוד מלווה buddy pet"),
+        Entry(Cat.FX, "sound_pack", "סוג הצליל", "צלילים מכונת כתיבה מכנית פסנתר תופים טיפות עץ 8 ביט sound pack"),
+        Entry(Cat.FX, "vibrate_feel", "תחושת הרטט", "ויברציה רך חד כפול haptic"),
+
         Entry(Cat.CLIP, "clip_history", "היסטוריית העתקות", "הדבקה לוח clipboard העתק הדבק"),
         Entry(Cat.CLIP, "clip_shots", "צילומי מסך להדבקה", "תמונות screenshot צילום גלריה הרשאה"),
         Entry(Cat.CLIP, "clip_clear", "ניקוי ההיסטוריה", "מחיקה למחוק העתקות"),
@@ -87,7 +95,9 @@ object SettingsIndex {
         Entry(Cat.AI, "ai_key", "מפתח API", "סיסמה קוד api key טוקן להדביק"),
         Entry(Cat.AI, "ai_test", "בדיקת חיבור", "עובד לא עובד test בדוק"),
         Entry(Cat.AI, "ai_model", "מודל", "model רשימת מודלים מומלצים כתובת שרת flash haiku sonnet opus"),
+        Entry(Cat.AI, "photo_ai", "תמונות כמו צילום", "תמונה צילום google גוגל nano banana gemini יצירת תמונות מדבקה"),
         Entry(Cat.AI, "style", "הסגנון שלי", "ניסוח שכתוב טון כתיבה"),
+        Entry(Cat.MINE, "mine", "כפתורים משלי", "קסמים כפתור אישי פעולה prompt ניסוח דוגמאות"),
         Entry(Cat.AI, "translate", "תרגום חי", "שפה אנגלית עברית translate לתרגם"),
 
         Entry(Cat.SHORTCUTS, "shortcuts", "קיצורי טקסט", "קיצור כתובת חתימה snippets מהיר ראשי תיבות"),

@@ -282,7 +282,7 @@ class LookTest {
         for (t in Themes.ALL + customs) {
             val b = board(t, items = emptyList()); val h = b.bar.barHeight(); val img = shot(b.root)
             val ph = h * 5 / 10; val px = IntArray(w * ph); img.getPixels(px, 0, w, 0, h * 25 / 100, w, ph)
-            val s = px.filterIndexed { i, _ -> i % 11 == 0 }.toIntArray()
+            val s = px.filterIndexed { i, _ -> i % 11 == 0 }.map { if (t.keyStyle == null) it else KeyboardView.over(KeyboardView.withAlpha(t.bgTop, t.veil), it) }.toIntArray() // the worlds: every word and icon lies on its veil
             val main = contrastOver(s, t.stripText, 0.03f); val side = contrastOver(s, KeyboardView.blend(t.stripText, t.bgTop, 0.25f), 0.05f)
             println("TIME strip ${t.id} $main $side")
             if (main < 4.5f || side < 3f) bad += "${t.id} main=$main side=$side"

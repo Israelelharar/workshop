@@ -13,6 +13,7 @@ object Icons {
 
     /** Draws [name] centered at (cx, cy) with the given size in px. Locked: theme previews are drawn on another thread. */
     @Synchronized fun draw(c: Canvas, name: String, cx: Float, cy: Float, size: Float, color: Int, filled: Boolean = false) {
+        if (name.isNotEmpty() && name[0] > '\u2000') { emoji(c, name, cx, cy, size, color); return }
         val s = size / 24f
         c.save()
         c.translate(cx - size / 2, cy - size / 2)
@@ -407,13 +408,39 @@ object Icons {
                 c.drawRoundRect(3.5f, 8f, 20.5f, 12f, 1.2f, 1.2f, p); path.moveTo(5f, 12f); path.lineTo(5f, 20.5f); path.lineTo(19f, 20.5f); path.lineTo(19f, 12f)
                 path.moveTo(12f, 8f); path.lineTo(12f, 20.5f); path.moveTo(12f, 8f); path.cubicTo(3.5f, 7.6f, 7.5f, 0.5f, 12f, 8f); path.cubicTo(16.5f, 0.5f, 20.5f, 7.6f, 12f, 8f); c.drawPath(path, p)
             }
+            "app" -> { // a small screen with a spark
+                path.moveTo(12.5f, 3.5f); path.lineTo(7f, 3.5f); path.quadTo(4f, 3.5f, 4f, 6.5f); path.lineTo(4f, 17.5f); path.quadTo(4f, 20.5f, 7f, 20.5f); path.lineTo(13.5f, 20.5f); path.quadTo(16.5f, 20.5f, 16.5f, 17.5f); path.lineTo(16.5f, 12.5f); c.drawPath(path, p); path.reset()
+                c.drawLine(8.6f, 16.8f, 11.9f, 16.8f, p); c.drawLine(8f, 9f, 11.5f, 9f, p); c.drawLine(8f, 12.6f, 12f, 12.6f, p)
+                p.style = Paint.Style.FILL; star(19.2f, 6.2f, 4.6f); c.drawPath(path, p)
+            }
+            "dots" -> { p.style = Paint.Style.FILL; for (i in 0..2) c.drawCircle(12f, 5.5f + i * 6.5f, 1.9f, p) }
             "chat" -> { bubble(c); c.drawLine(8f, 8.3f, 16f, 8.3f, p); c.drawLine(10.5f, 11.9f, 16f, 11.9f, p) }
+            "sticker" -> { // a smiling sheet with a peeling corner
+                path.moveTo(20.5f, 13.5f); path.lineTo(20.5f, 7f); path.quadTo(20.5f, 3.5f, 17f, 3.5f); path.lineTo(7f, 3.5f); path.quadTo(3.5f, 3.5f, 3.5f, 7f); path.lineTo(3.5f, 17f); path.quadTo(3.5f, 20.5f, 7f, 20.5f); path.lineTo(13.5f, 20.5f)
+                path.close(); path.moveTo(13.5f, 20.5f); path.lineTo(13.5f, 16f); path.quadTo(13.5f, 13.5f, 16f, 13.5f); path.lineTo(20.5f, 13.5f)
+                path.moveTo(7.6f, 13f); path.quadTo(8.7f, 15.2f, 10.6f, 15.6f); c.drawPath(path, p)
+                p.style = Paint.Style.FILL; c.drawCircle(8.4f, 8.8f, 1.3f, p); c.drawCircle(14.6f, 8.8f, 1.3f, p)
+            }
+            "tune" -> { // three sliders
+                for ((y, x) in listOf(6f to 15.5f, 12f to 8.5f, 18f to 13f)) { c.drawLine(3.5f, y, x - 2.4f, y, p); c.drawLine(x + 2.4f, y, 20.5f, y, p); c.drawCircle(x, y, 2.4f, p) }
+            }
+            "brush" -> {
+                path.moveTo(20.5f, 3.5f); path.lineTo(10f, 12.2f); path.lineTo(12f, 14.2f); path.close()
+                path.moveTo(9f, 13.6f); path.cubicTo(5.8f, 13f, 5.8f, 17f, 3.5f, 18.6f); path.cubicTo(6.6f, 21.4f, 12f, 20f, 10.6f, 15.2f); path.close(); c.drawPath(path, p)
+            }
             "copy" -> {
                 c.drawRoundRect(8f, 8f, 20f, 20f, 2.5f, 2.5f, p)
                 path.moveTo(16f, 4.5f); path.lineTo(6.5f, 4.5f); path.quadTo(4.5f, 4.5f, 4.5f, 6.5f); path.lineTo(4.5f, 16f); c.drawPath(path, p)
             }
         }
         c.restore()
+    }
+
+    /** An emoji can be an icon too (the phone's own drawing of it). */
+    private val ep = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private fun emoji(c: Canvas, s: String, cx: Float, cy: Float, size: Float, color: Int) {
+        ep.color = color; ep.textSize = size * 0.92f
+        c.drawText(s, cx, cy - (ep.ascent() + ep.descent()) / 2, ep)
     }
 
     private fun gear(deg: Double, r: Float, first: Boolean) {

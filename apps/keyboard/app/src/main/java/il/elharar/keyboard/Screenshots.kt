@@ -76,6 +76,15 @@ object Screenshots {
         "image/png" -> "png"; "image/jpeg", "image/jpg" -> "jpg"; "image/webp" -> "webp"; "image/gif" -> "gif"; else -> null
     }
 
+    /** When a picture was taken, in words. */
+    fun ago(ms: Long): String {
+        val m = (System.currentTimeMillis() - ms) / 60_000
+        return when {
+            m < 1 -> "עכשיו"; m < 2 -> "לפני דקה"; m < 60 -> "לפני $m דק׳"; m < 120 -> "לפני שעה"; m < 24 * 60 -> "לפני ${m / 60} שע׳"
+            m < 48 * 60 -> "אתמול"; m < 72 * 60 -> "לפני יומיים"; else -> "לפני ${m / (24 * 60)} ימים"
+        }
+    }
+
     /** Pictures over this size are not copied (a screenshot is a few MB at most). */
     const val MAX_BYTES = 25L * 1024 * 1024
 

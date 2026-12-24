@@ -5,7 +5,7 @@ import android.util.Base64
 import java.io.File
 
 /**
- * Backup of what the keyboard learned + shortcuts, as plain text the user can save anywhere they like
+ * Backup of what the keyboard learned + shortcuts + the user's own AI buttons, as plain text the user can save anywhere they like
  * (for example before reinstalling). Nothing is uploaded by the app.
  */
 object Backup {
@@ -16,7 +16,8 @@ object Backup {
     fun export(ctx: Context, prefs: Prefs): String {
         val words = UserDictionary(dictFile(ctx)).exportText()
         val sc = Base64.encodeToString(prefs.shortcutsRaw.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        return "$HEADER\nshortcuts\t$sc\ntheme\t${prefs.themeId}\n$words"
+        val mine = prefs.myActions.let { if (it.isEmpty()) "" else "buttons\t" + Base64.encodeToString(it.toByteArray(Charsets.UTF_8), Base64.NO_WRAP) + "\n" }
+        return "$HEADER\nshortcuts\t$sc\ntheme\t${prefs.themeId}\n$mine$words"
     }
 
     /** Returns (words merged, shortcuts merged) or null if [text] is not a backup. */
@@ -32,6 +33,9 @@ object Backup {
             val merged = LinkedHashMap(prefs.shortcuts()); merged.putAll(incoming)
             sc = incoming.size
             prefs.saveShortcuts(merged)
+        }
+        text.lineSequence().firstOrNull { it.startsWith("buttons\t") }?.let { line ->
+            try { MyActions.merge(prefs, String(Base64.decode(line.substringAfter('\t'), Base64.NO_WRAP), Charsets.UTF_8)) } catch (_: Exception) { }
         }
         dictChanged(prefs)
         return n to sc

@@ -293,10 +293,9 @@ val LONG_PRESS = listOf(250 to "קצר", 320 to "רגיל", 450 to "ארוך", 6
 class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
     private lateinit var stage: PreviewStage
     private lateinit var tabs: Segmented<Int>
-    private var filter = 0
+    private var filter = "הכל"
     private var chips: HorizontalScrollView? = null
     private var chipsX = -1
-    private val themes = Themes.available(a).filter { it.id != Themes.CUSTOM_ID }
 
     override fun pinned(): View {
         stage = PreviewStage(ui, a.previewScale(), 10)
@@ -327,10 +326,13 @@ class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
         day.addView(Segmented(ui, listOf(false to "יום", true to "לילה"), a.nightSlot) { a.nightSlot = it; refresh(true); rebuild() }, LinearLayout.LayoutParams(ui.dp(168), -2))
         body.addView(day, top(4)); anchors["night_theme"] = day
 
-        val kinds = listOf<Pair<String, (KbTheme) -> Boolean>>("הכל" to { _ -> true }, "מאוירות" to { t -> t.art != null }, "כהות" to { t -> !t.light },
-            "בהירות" to { t -> t.light }, "כתב מיוחד" to { t -> t.hasDecorativeFont })
+        val themes = Themes.available(a).filter { it.id != Themes.CUSTOM_ID }
+        val groups = ThemeGroups.sorted(themes)
         val row = ui.row()
-        for ((i, k) in kinds.withIndex()) if (themes.any(k.second)) row.addView(ui.chip(k.first, i == filter) { filter = i; chipsX = chips?.scrollX ?: -1; rebuild() })
+        // "שלי" is always there: the user's own theme is made in it.
+        val kinds = listOf("הכל") + groups.map { it.first }.filter { it != ThemeGroups.MINE } + ThemeGroups.MINE
+        if (filter !in kinds) filter = kinds[0]
+        for (k in kinds) row.addView(ui.chip(k, k == filter) { filter = k; chipsX = chips?.scrollX ?: -1; rebuild() })
         val from = chipsX
         chips = object : HorizontalScrollView(ui.ctx) {
             private var placed = from < 0
@@ -339,20 +341,58 @@ class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
         }.apply { isHorizontalScrollBarEnabled = false; addView(row) }
         body.addView(chips, top(6))
 
-        val g = CellGrid(ui.ctx, if (a.wide()) 4 else 2, ui.dp(12))
+        body.addView(ui.button("עיצוב לפי תיאור", icon = "wand") { describe() }.apply { contentDescription = "עיצוב לפי תיאור, עם בינה מלאכותית" }, top(8)); anchors["theme_maker"] = body.getChildAt(body.childCount - 1)
+
         val cur = if (a.nightSlot) prefs.nightThemeId else prefs.themeId
         val cards = ArrayList<Pair<String, ThemeCard>>()
+        lateinit var g: CellGrid
+        fun grid() { g = CellGrid(ui.ctx, if (a.wide()) 4 else 2, ui.dp(12)); body.addView(g, top(4)) }
         fun add(id: String, t: KbTheme?, name: String, click: () -> Unit) { val v = ThemeCard(ui, t, name, 0.62f, click); v.isSelected = id == cur; cards += id to v; g.addView(v) }
         fun pick(id: String) { a.pickTheme(id); refresh(true); for ((i, v) in cards) v.isSelected = i == id }
-        if (filter == 0) {
-            if (a.nightSlot) add("", Themes.byId(a, prefs.themeId), "כמו ביום") { pick("") }
-            val own = StudioColors.parse(prefs.customTheme)?.theme()
-            if (own != null) add(Themes.CUSTOM_ID, own, own.name) { pick(Themes.CUSTOM_ID) }
-            add("+", null, if (own == null) "ערכה משלי" else "עריכת הערכה שלי") { a.open(Cat.STUDIO) }
+        for (kind in kinds.drop(1)) {
+            if (filter != kinds[0] && filter != kind) continue
+            if (filter == kinds[0]) heading(kind)
+            grid()
+            if (a.nightSlot && (kind == filter || kind == kinds[1])) add("", Themes.byId(a, prefs.themeId), "כמו ביום") { pick("") }
+            anchors.putIfAbsent("theme", g)
+            if (kind == ThemeGroups.MINE) {
+                val own = StudioColors.parse(prefs.customTheme)?.theme()
+                if (own != null) add(Themes.CUSTOM_ID, own, own.name) { pick(Themes.CUSTOM_ID) }
+                add("+", null, if (own == null) "ערכה משלי" else "עריכת הערכה שלי") { a.open(Cat.STUDIO) }
+            }
+            for (t in groups.firstOrNull { it.first == kind }?.second ?: emptyList()) add(t.id, t, t.name) { pick(t.id) }
+            if (kind == ThemeGroups.MINE && AiThemes.all(a).isNotEmpty()) body.addView(ui.button("שינוי שם או מחיקה של עיצובים", icon = "settings") { manage() }, top(8))
         }
-        for (t in themes.filter(kinds[filter].second).sortedBy { it.art == null }) add(t.id, t, t.name) { pick(t.id) }
-        body.addView(g, top(4)); anchors["theme"] = g
     }
+
+    internal var makerForTest: ThemeMakerSheet? = null
+    private fun describe() {
+        val ai = AiClient(prefs, a.secure).also(prepareClient)
+        if (!ai.isReady()) {
+            Sheet(ui, "עיצוב לפי תיאור", "כותבים מה רוצים, למשל \"חללית של פינגווינים\", ומקבלים מקלדת כזאת: רקע מצויר, מקשים וצבעים.\n\nבשביל זה צריך קודם להפעיל את הבינה המלאכותית.")
+                .button("להפעלה", Ui.Kind.PRIMARY) { a.open(Cat.AI); true }.button("לא עכשיו").show(); return
+        }
+        makerForTest = ThemeMakerSheet(ui, ai) { id -> a.pickTheme(id); filter = ThemeGroups.MINE; refresh(true); rebuild() }.also { it.show() }
+    }
+    /** Test hook: a fake server. */
+    internal var prepareClient: (AiClient) -> Unit = {}
+
+    /** Names and deletes the themes that were made from a description. */
+    private fun manage() {
+        val s = Sheet(ui, "העיצובים שלי")
+        for (t in AiThemes.all(a)) {
+            val r = ui.row(); r.addView(ui.text(t.name, 16f, ui.text), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(ui.button("שם") { s.dismiss(); rename(t) }.apply { contentDescription = "שינוי השם של ${t.name}" }, LinearLayout.LayoutParams(-2, -2))
+            r.addView(ui.button("מחיקה", Ui.Kind.DANGER) { s.dismiss(); delete(t) }.apply { contentDescription = "מחיקת ${t.name}" }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(8) })
+            s.add(r.apply { layoutDirection = View.LAYOUT_DIRECTION_RTL }, 10)
+        }
+        s.button("סגירה").show()
+    }
+    private fun rename(t: KbTheme) {
+        val e = ui.edit("שם", t.name)
+        Sheet(ui, "שם לעיצוב").add(e).button("שמירה", Ui.Kind.PRIMARY) { AiThemes.rename(a, t.id, e.text.toString()); rebuild(); true }.button("ביטול").show()
+    }
+    private fun delete(t: KbTheme) = Sheet(ui, "למחוק את \"${t.name}\"?", "אי אפשר להחזיר עיצוב שנמחק.").button("מחיקה", Ui.Kind.DANGER) { AiThemes.delete(a, t.id); refresh(true); rebuild(); true }.button("ביטול").show()
 
     private fun colorsTab() {
         section("צבע הדגשה", "מקש Enter, ההחלקה והבחירה", "accent") {

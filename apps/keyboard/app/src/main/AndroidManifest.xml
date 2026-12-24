@@ -55,10 +55,42 @@
             </intent-filter>
         </activity>
 
+        <!-- The photo editor. Its own task, so that closing it goes back to the chat; seen among the recent apps, or work that was left in the middle could not be found again. -->
+        <activity
+            android:name=".EditActivity"
+            android:exported="false"
+            android:label="עריכת תמונה"
+            android:taskAffinity="il.elharar.keyboard.edit"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
         <provider
             android:name=".ImageProvider"
             android:authorities="il.elharar.keyboard.images"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The user's small apps. Not open to other apps: home screen shortcuts may start it anyway. -->
+        <activity
+            android:name=".AppsActivity"
+            android:exported="false"
+            android:label="אפליקציות קטנות"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <!-- In a process of its own, so a small app can't slow or stop the keyboard; each app is a card of its own among the recent apps. -->
+        <activity
+            android:name=".RunActivity"
+            android:exported="false"
+            android:process=":apps"
+            android:label="אפליקציה קטנה"
+            android:documentLaunchMode="intoExisting"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <provider
+            android:name=".AppFiles"
+            android:authorities="il.elharar.keyboard.apps"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:process=":apps" />
     </application>
 </manifest>

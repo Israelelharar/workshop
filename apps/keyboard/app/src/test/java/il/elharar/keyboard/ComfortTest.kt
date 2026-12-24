@@ -104,8 +104,8 @@ class ComfortTest {
     @Test fun theAiIsFirstWhenItIsReady() {
         start(); svc.openToolsForTest(); idle(); assertEquals("כלים", titles().first())
         start { it.aiEnabled = true; it.aiProvider = AiProvider.GEMINI }; svc.aiForTest().testKey = "k"; svc.openToolsForTest(); idle()
-        assertEquals(listOf("בינה מלאכותית", "כלים"), titles())
-        assertFalse("טון רשמי" in tiles()); render("ai_first")
+        assertEquals(listOf("בינה מלאכותית", "יצירה", "כלים"), titles())
+        assertFalse("טון רשמי" in tiles()); render("ai_first"); svc.panelForTest().elementsForTest().filterIsInstance<PanelEl.Btn>().first { it.label.startsWith("יצירה") }.action(); render("ai_make")
         els().filterIsInstance<PanelEl.Btn>().first { it.label == "עוד פעולות" }.action(); idle()
         for (a in AiAction.values()) assertTrue(a.label, a.label in tiles())
         start { it.aiEnabled = true; it.aiProvider = AiProvider.GEMINI; it.themeId = "rashi" }; svc.aiForTest().testKey = "k"; svc.openToolsForTest(); idle()

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><clipPath id="a"><rect x="112" y="92" width="272" height="196" rx="48"/></clipPath><clipPath id="b"><path d="M168 306H328L346 440Q248 470 150 440Z"/></clipPath></defs>
+<path d="M430 60l14 34 36 2-28 24 10 36-32-20-32 20 10-36-28-24 36-2z" fill="#ffd23f" stroke="#1d1a2b" stroke-width="8" stroke-linejoin="round"/>
+<g stroke="#1d1a2b" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" transform="rotate(-5 250 260)">
+<path d="M340 336C392 330 414 290 410 236" fill="none" stroke-width="40"/><path d="M340 336C392 330 414 290 410 236" fill="none" stroke="#8d99ae" stroke-width="22"/>
+<path d="M380 236C372 206 384 178 396 180S404 200 404 206C402 180 410 160 422 164S428 190 426 206C432 188 444 182 450 192S448 230 434 246C418 262 388 262 380 236Z" fill="#ffd23f"/>
+<path d="M160 338C120 346 100 372 104 408" fill="none" stroke-width="40"/><path d="M160 338C120 346 100 372 104 408" fill="none" stroke="#8d99ae" stroke-width="22"/>
+<circle cx="104" cy="420" r="25" fill="#ffd23f"/>
+<rect x="188" y="440" width="44" height="44" fill="#8d99ae"/><rect x="266" y="440" width="44" height="44" fill="#8d99ae"/>
+<path d="M168 492Q168 466 200 466H240V492ZM262 492V466H300Q332 466 332 492Z" fill="#ef476f"/>
+<path d="M168 306H328L346 440Q248 470 150 440Z" fill="#ef476f"/>
+<path d="M300 300L320 460L360 450V300Z" fill="#a51e46" stroke="none" clip-path="url(#b)"/>
+<circle cx="248" cy="376" r="32" fill="#fff"/>
+<path d="M248 396C216 374 232 352 248 368C264 352 280 374 248 396Z" fill="#ef476f" stroke-width="6"/>
+<path d="M248 92V50" fill="none"/><circle cx="248" cy="38" r="17" fill="#ef476f"/>
+<rect x="88" y="156" width="36" height="66" rx="14" fill="#ffd23f"/><rect x="372" y="156" width="36" height="66" rx="14" fill="#ffd23f"/>
+<rect x="112" y="92" width="272" height="196" rx="48" fill="#3ec1d3"/>
+<path d="M344 80C350 200 320 262 110 262V300H400V80Z" fill="#1c7f95" stroke="none" clip-path="url(#a)"/>
+<rect x="142" y="126" width="212" height="126" rx="34" fill="#1d1a2b"/>
+</g>
+<g transform="rotate(-5 250 260)"><path d="M136 118Q146 104 168 104" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+<path d="M172 188Q196 148 220 188M276 188Q300 148 324 188" fill="none" stroke="#9bfff0" stroke-width="13" stroke-linecap="round"/><path d="M216 208Q248 252 280 208Z" fill="#9bfff0"/>
+<ellipse cx="172" cy="214" rx="13" ry="8" fill="#ff7aa2"/><ellipse cx="324" cy="214" rx="13" ry="8" fill="#ff7aa2"/></g>
+<path d="M448 176l26-10M458 214l30 4M40 380l26 10M36 430l28-6" stroke="#1d1a2b" stroke-width="9" stroke-linecap="round" fill="none"/>
+<text x="98" y="78" text-anchor="middle" font-size="68" font-weight="800" fill="#ffd23f" stroke="#1d1a2b" stroke-width="16" transform="rotate(-8 98 78)">היי!</text>
+</svg>

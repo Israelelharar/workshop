@@ -47,6 +47,7 @@ interface KeyboardListener {
 class KeyGeom(val key: Key, val rect: RectF, var hitL: Float, var hitR: Float, val row: Int) {
     /** How the key looks (set with the geometry). */
     var form: KeyForm? = null
+    internal var role = KeyRole(key.kind, row, 0)
 }
 
 @SuppressLint("ViewConstructor")
@@ -56,6 +57,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         val fonts = readFonts(v)
         if (v == field && !fonts) return // the settings are re-applied each time the keyboard opens
         startCrossfade()
+        if (KeyMaterials.shape(v.keyStyle, keyShape) != KeyMaterials.shape(field.keyStyle, keyShape)) geometryDirty = true
         field = v; styleDirty = true; dirty()
     }
     var layout: Layout = Layouts.hebrew(true); set(v) {
@@ -88,6 +90,8 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     var hitTest: ((Float, Float) -> KeyGeom?)? = null
     /** Letter key centers as the user really hits them, in key units (default: the real centers). */
     var aimCenters: (() -> Map<Char, GlideDecoder.Pt>)? = null
+    /** Effects at the finger. Never told about a touch before [listener]. */
+    var touchFx: KeyTouch? = null
     private val fading = ArrayList<Pair<KeyGeom, Long>>()
     private var lastGlideProgress = 0L
 
@@ -217,6 +221,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         rowHeight = (height - padTop - padBottom) / totalWeight
         val unit = w / layout.units
         val gapX = 2.6f * dp; val gapY = 4.2f * dp
+        val shape = KeyMaterials.shape(theme.keyStyle, keyShape)
         rowTops = FloatArray(layout.rows.size + 1)
         var top = padTop
         layout.rows.forEachIndexed { ri, row ->
@@ -226,7 +231,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             val start = keys.size
             row.keys.forEach { k ->
                 val kw = k.width * unit
-                keys += KeyGeom(k, RectF(px(x + gapX), px(top + gapY / 2), px(x + kw - gapX), px(top + rowH - gapY / 2)), x, x + kw, ri).also { it.form = KeyForm(it.rect, keyShape, dp) }
+                keys += KeyGeom(k, RectF(px(x + gapX), px(top + gapY / 2), px(x + kw - gapX), px(top + rowH - gapY / 2)), x, x + kw, ri).also { it.form = KeyForm(it.rect, shape, dp); it.role = KeyRole(k.kind, ri, ((it.rect.centerX() / unit - k.width / 2) + 0.25f).toInt()) }
                 x += kw
             }
             // Extend touch areas so there are no dead zones at row edges.
@@ -364,7 +369,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     /** No memory for the cached picture: the keys are drawn straight on the screen, so typing goes on. The next change tries again. */
     private fun drawPlain(c: Canvas) {
         cache = null; bodies = null; ghost = null; bodiesDirty = true
-        ThemeMini.clear()
+        ThemeMini.clear(); KeySprites.clear()
         painter.setup(theme, keyShape, bgImage != null); trail.setup(theme); styleDirty = false; painter.frostFrom(null)
         bgShader = bgShader ?: LinearGradient(0f, 0f, 0f, height.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         drawBackground(c)
@@ -385,7 +390,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             val art = drawBackground(c); artMissing = art != ThemeArt.State.READY
             // (a plain gradient looks the same through frosted glass: nothing to blur while the art is on its way)
             painter.frostFrom(if (bgImage != null || theme.art != null && art != ThemeArt.State.WAITING) base else null)
-            painter.resting(c, if (borderless) keys.filter { !isBare(it) } else keys) { keyBg(it) }
+            if (!painter.resting(c, if (borderless) keys.filter { !isBare(it) } else keys, this) { keyBg(it) }) artMissing = true
             bodiesDirty = false
         }
         val done = sized(cache); cache = done
@@ -416,7 +421,8 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             c.scale(s, s, r.centerX(), r.centerY() + r.height() * 0.12f)
         }
         val bare = isBare(kg); val onKey = !bare || bloom < 0f
-        if (onKey) {
+        if (onKey && painter.styled) painter.live(c, kg, keyBg(k), p, k.code == Codes.SHIFT && shiftState > 0)
+        else if (onKey) {
             if (p < 0.5f) painter.contact(c, f, 1f - 2 * p)
             painter.body(c, f, pressedBg(k, p), k.kind == KeyKind.ENTER, p)
             if (k.kind == KeyKind.ENTER && p > 0f) painter.dim(c, f, p)
@@ -479,7 +485,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             // The arrow's point makes the delete icon look shifted to the right: pull it back.
             Codes.DELETE -> Icons.draw(c, "delete", cx - iconSize * 0.03f, cy, iconSize, theme.fnLabel)
             Codes.SHIFT -> Icons.draw(c, if (shiftState == 2) "capslock" else "shift", cx, cy + iconSize * 0.03f, iconSize,
-                if (shiftState > 0) theme.accent else theme.fnLabel, filled = shiftState == 1)
+                if (shiftState > 0) (if (painter.styled) Tint.readable(theme.accent, Tint.mix(Tint.solid(theme.fnKey), Tint.solid(theme.keyPressed), 0.34f), 3.2f) else theme.accent) else theme.fnLabel, filled = shiftState == 1)
             Codes.ENTER -> Icons.draw(c, enterIcon, cx, cy + (if (enterIcon == "enter") iconSize * 0.06f else 0f), iconSize * 1.04f, theme.accentLabel)
             Codes.LANG -> Icons.draw(c, "lang", cx, cy, iconSize * 0.9f, theme.fnLabel)
             Codes.SPACE -> {
@@ -648,6 +654,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         t.raw = rawKey; t.downKey = kg.key
         trackers.put(id, t)
         listener?.onPress(kg.key)
+        touchFx?.touch(this, kg, x, y)
         val k = kg.key
         if (k.kind == KeyKind.CHAR && popupPreview) showPreview(kg)
         // Shift acts on finger-down, so holding it while typing another key works.

@@ -174,6 +174,16 @@ class Ui(val ctx: Context) {
             }
         }
 
+        /** TalkBack: [v] is a button; [long] names what a long press does. */
+        fun asButton(v: View, long: String? = null) {
+            v.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info); info.className = "android.widget.Button"
+                    if (long != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, long))
+                }
+            }
+        }
+
         fun heading(v: View) { if (Build.VERSION.SDK_INT >= 28) v.isAccessibilityHeading = true }
     }
 }
@@ -326,6 +336,9 @@ object Glyphs {
             "key" -> {
                 c.drawCircle(8f, 12f, 4.2f, p); path.moveTo(12.2f, 12f); path.lineTo(21f, 12f); path.lineTo(21f, 15.5f); path.moveTo(17f, 12f); path.lineTo(17f, 14.8f); c.drawPath(path, p)
             }
+            "burst" -> { // a key with sparks over it
+                r.set(5f, 12f, 19f, 21f); c.drawRoundRect(r, 3f, 3f, p); c.drawLine(12f, 8.6f, 12f, 3f, p); c.drawLine(7.2f, 9f, 4f, 5f, p); c.drawLine(16.8f, 9f, 20f, 5f, p)
+            }
             "gift" -> {
                 r.set(4f, 8.5f, 20f, 12f); c.drawRoundRect(r, 1f, 1f, p); path.moveTo(5.5f, 12f); path.lineTo(5.5f, 20.5f); path.lineTo(18.5f, 20.5f); path.lineTo(18.5f, 12f)
                 path.moveTo(12f, 8.5f); path.lineTo(12f, 20.5f); path.moveTo(12f, 8.5f); path.cubicTo(5f, 8.5f, 7f, 1.5f, 12f, 8.5f); path.cubicTo(17f, 1.5f, 19f, 8.5f, 12f, 8.5f)
@@ -335,7 +348,7 @@ object Glyphs {
         c.restore()
     }
     private val DICE = listOf(8.3f to 8.3f, 15.7f to 8.3f, 12f to 12f, 8.3f to 15.7f, 15.7f to 15.7f)
-    private val OWN = setOf("sound", "spell", "bolt", "box", "out", "help", "info", "more", "plus", "dice", "list", "warn", "key", "gift")
+    private val OWN = setOf("sound", "spell", "bolt", "box", "out", "help", "info", "more", "plus", "dice", "list", "warn", "key", "gift", "burst")
 }
 
 @SuppressLint("ViewConstructor")

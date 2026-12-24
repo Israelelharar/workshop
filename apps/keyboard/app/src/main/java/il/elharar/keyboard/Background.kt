@@ -19,7 +19,7 @@ internal object Background {
     /** Tests turn this off to get every picture at once. */
     @Volatile var on = true
 
-    private class Job(val key: Any, val urgent: Boolean, val keep: Boolean, val work: (waited: () -> Boolean) -> Unit) {
+    private class Job(val key: Any, val urgent: Boolean, val single: Boolean, val keep: Boolean, val work: (waited: () -> Boolean) -> Unit) {
         val views = ArrayList<WeakReference<View>>(3)
         val after = ArrayList<() -> Unit>(1)
     }
@@ -30,18 +30,18 @@ internal object Background {
 
     /**
      * Runs [work] unless the same [key] is already on its way, then redraws [view] and calls [after] (on the main thread).
-     * [urgent] work goes first. A view needs only one [urgent] picture at a time: asking for another one (the keyboard's
+     * [urgent] work goes first. A view needs only one such picture at a time ([single]): asking for another one (the keyboard's
      * height is being dragged) drops the earlier wish. [work] must store its result even if it failed, or every
      * redraw would ask again; it can ask whether a view was already drawn without it.
      */
-    @Synchronized fun want(key: Any, view: View?, urgent: Boolean, after: (() -> Unit)? = null, work: (waited: () -> Boolean) -> Unit) {
-        if (view != null && urgent) for (i in jobs.size - 1 downTo 0) {
-            val j = jobs[i]; if (!j.urgent || j.key == key) continue
+    @Synchronized fun want(key: Any, view: View?, urgent: Boolean, after: (() -> Unit)? = null, single: Boolean = urgent, work: (waited: () -> Boolean) -> Unit) {
+        if (view != null && single) for (i in jobs.size - 1 downTo 0) {
+            val j = jobs[i]; if (!j.single || j.key == key) continue
             j.views.removeAll { it.get().let { v -> v == null || v === view } }
             if (j.views.isEmpty() && !j.keep) jobs.removeAt(i)
         }
         val job = running?.takeIf { it.key == key } ?: jobs.firstOrNull { it.key == key }
-            ?: Job(key, urgent, view == null, work).also { jobs += it; pool.execute(::step) }
+            ?: Job(key, urgent, single, view == null, work).also { jobs += it; pool.execute(::step) }
         if (view != null && job.views.none { it.get() === view }) job.views += WeakReference(view)
         if (after != null) job.after += after
     }

@@ -12,17 +12,18 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.view.View
 import kotlin.math.max
 import kotlin.math.min
 
 /** The outline of one key, built once per layout: [cap] is the top surface, [rim] its edge, [wall] the whole of a deep key, [base] its fixed foot. */
-class KeyForm(val rect: RectF, shape: String, dp: Float) {
+class KeyForm(val rect: RectF, val shape: String, dp: Float) {
     val cap = Path()
     val rim = Path()
     val wall = Path()
     val base = Path()
     /** How far a deep key stands out of the keyboard (0 = flat). */
-    val depth = if (shape == "drop") min(5.4f * dp, rect.height() * 0.115f) else 0f
+    val depth = if (shape == "drop") min(5.4f * dp, rect.height() * 0.115f) else min(KeyMaterials.depth(shape) * dp, rect.height() * 0.1f)
     /** The top surface; labels are centered in it. */
     val top = RectF(rect.left, rect.top, rect.right, rect.bottom - depth)
 
@@ -40,7 +41,7 @@ class KeyForm(val rect: RectF, shape: String, dp: Float) {
             when (shape) {
                 "round" -> out.addRoundRect(r, min(half, 27 * dp), min(half, 27 * dp), Path.Direction.CW)
                 "square" -> out.addRoundRect(r, 2.6f * dp, 2.6f * dp, Path.Direction.CW)
-                else -> smooth(out, r, min(half, 8f * dp))
+                else -> if (!KeyMaterials.outline(out, r, shape, dp)) smooth(out, r, min(half, 8f * dp))
             }
         }
 
@@ -81,6 +82,7 @@ class KeyPainter(private val dp: Float) {
 
     fun setup(t: KbTheme, shape: String, photo: Boolean) {
         theme = t; deep = shape == "drop"; overPhoto = photo; trim()
+        look = if (t.keyStyle == null || t.keyStyle == "glass") null else KeySprites.Look(t, shape, photo, dp)
         val w = Color.WHITE; val b = Color.BLACK
         shade = when {
             t.light -> unit(Tint.alpha(w, 90), Tint.alpha(w, 0), Tint.alpha(b, if (deep) 14 else 8))
@@ -137,8 +139,8 @@ class KeyPainter(private val dp: Float) {
      * Draws all resting keys (only for the cached picture: blurring needs a software canvas). Most keys share a few
      * sizes, so each kind is painted once and copied - a page change stays within a frame or two.
      */
-    fun resting(c: Canvas, keys: List<KeyGeom>, fillOf: (Key) -> Int) {
-        val pad = kotlin.math.ceil(7 * dp)
+    fun resting(c: Canvas, keys: List<KeyGeom>, view: View? = null, fillOf: (Key) -> Int): Boolean {
+        if (styled) return styledKeys(c, keys, view, fillOf)
         if (sprites.size > MAX_SPRITES) trim()
         val chosen = keys.map { kg ->
             val r = kg.rect; val fill = fillOf(kg.key); val acc = kg.key.kind == KeyKind.ENTER
@@ -153,12 +155,57 @@ class KeyPainter(private val dp: Float) {
         }
         for (i in keys.indices) c.drawBitmap(chosen[i].under, keys[i].rect.left - pad, keys[i].rect.top - pad, null)
         for (i in keys.indices) { glass(c, keys[i].form!!, chosen[i].fill, chosen[i].accent); c.drawBitmap(chosen[i].over, keys[i].rect.left - pad, keys[i].rect.top - pad, null) }
+        return true
+    }
+
+    // ---- keys made of something ([KbTheme.keyStyle]) ----
+
+    private val pad = kotlin.math.ceil(7 * dp)
+    private val material by lazy { KeyMaterials() }
+    private val fade = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var look: KeySprites.Look? = null
+    val styled get() = look != null
+
+    /** Paints one key for [KeySprites]. */
+    internal fun sprite(kg: KeyGeom): KeySprite {
+        val r = kg.rect; val f = kg.form!!; val role = kg.role; val style = theme.keyStyle!!
+        fun paper(paint: (Canvas) -> Unit) = Bitmap.createBitmap((r.width() + 2 * pad).toInt() + 1, (r.height() + 2 * pad).toInt() + 1, Bitmap.Config.ARGB_8888).also { b -> paint(Canvas(b).apply { translate(pad - r.left, pad - r.top) }) }
+        return KeySprite(role.kind, KeyMaterials.look(style, role), r.width(), r.height(), paper { shadow(it, f); material.under(it, theme, style, role, f, dp) },
+            paper { material.over(it, theme, style, role, f, dp, false) }, paper { material.over(it, theme, style, role, f, dp, true) })
+    }
+
+    /** The resting keys of such a theme. False = they are still being painted, and plain keys in the same colors stand in for them. */
+    private fun styledKeys(c: Canvas, keys: List<KeyGeom>, view: View?, fillOf: (Key) -> Int): Boolean {
+        val l = look!!
+        if (!KeySprites.ready(l, keys, view)) {
+            for (kg in keys) { paint.shader = null; paint.color = if (KeyMaterials.clear(l.theme.keyStyle!!)) fillOf(kg.key) else material.face(theme, l.theme.keyStyle!!, kg.role); c.drawPath(kg.form!!.cap, paint) }
+            return false
+        }
+        val all = keys.map { KeySprites.find(l, it) }
+        for (i in keys.indices) all[i]?.let { c.drawBitmap(it.under, keys[i].rect.left - pad, keys[i].rect.top - pad, null) }
+        for (i in keys.indices) { glass(c, keys[i].form!!, fillOf(keys[i].key), false); all[i]?.let { c.drawBitmap(it.over, keys[i].rect.left - pad, keys[i].rect.top - pad, null) } }
+        return true
+    }
+
+    /** A key of such a theme in motion: [p] 1 = fully down. [lit] = Shift is on. */
+    fun live(c: Canvas, kg: KeyGeom, fill: Int, p: Float, lit: Boolean) {
+        val f = kg.form!!; val r = kg.rect; val s = KeySprites.find(look!!, kg); val style = theme.keyStyle!!; val q = if (lit) 1f else p
+        c.save(); c.clipRect(r.left - EDGE_X * dp, r.top - EDGE_Y * dp, r.right + EDGE_X * dp, r.bottom + EDGE_Y * dp)
+        if (s == null) { // not painted yet, or no memory
+            material.under(c, theme, style, kg.role, f, dp); c.translate(0f, f.depth * 0.82f * p); material.over(c, theme, style, kg.role, f, dp, q > 0.3f)
+        } else {
+            val x = r.left - pad; val y = r.top - pad
+            c.drawBitmap(s.under, x, y, null); c.translate(0f, f.depth * 0.82f * p); glass(c, f, fill, false)
+            if (q < 1f) c.drawBitmap(s.over, x, y, null)
+            if (q > 0f) { fade.alpha = (q * 255).toInt(); c.drawBitmap(s.down, x, y, fade) }
+        }
+        c.restore()
     }
 
     private fun shadow(c: Canvas, f: KeyForm) {
         val col = if (overPhoto) 0x50000000 else theme.keyShadow
         if (col ushr 24 == 0) return
-        val body = if (deep) f.wall else f.cap
+        val body = if (f.depth > 0f) f.wall else f.cap
         c.save(); c.clipOutPath(body) // translucent keys must not show their own shadow
         soft.color = col; soft.alpha = (col ushr 24) * (if (theme.light) 120 else 170) / 255
         c.translate(0f, 1.7f * dp); c.drawPath(body, soft)
@@ -172,8 +219,8 @@ class KeyPainter(private val dp: Float) {
         val col = if (overPhoto) 0x50000000 else theme.keyShadow
         if (col ushr 24 == 0) return
         paint.shader = null; paint.color = col; paint.alpha = ((col ushr 24) * strength * 0.8f).toInt()
-        c.save(); c.clipOutPath(if (deep) f.wall else f.cap); c.translate(0f, 1.1f * dp)
-        c.drawPath(if (deep) f.wall else f.cap, paint); c.restore()
+        val body = if (f.depth > 0f) f.wall else f.cap
+        c.save(); c.clipOutPath(body); c.translate(0f, 1.1f * dp); c.drawPath(body, paint); c.restore()
     }
 
     /** Darkens a pressed Enter (its color is a gradient, not one that can be mixed). */
@@ -230,7 +277,7 @@ class KeyPainter(private val dp: Float) {
 
     private companion object {
         const val CELL = 8
-        const val MAX_SPRITES = 40
+        const val MAX_SPRITES = 60
         const val PHOTO_VEIL = 0x9C
     }
 }

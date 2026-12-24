@@ -28,6 +28,8 @@ class Prefs(context: Context) {
     var toolbar get() = s("toolbar", ""); set(v) = sp.edit().putString("toolbar", v).apply()
     /** A microphone beside the suggestions, whenever no word is being typed. */
     var micStrip get() = b("mic_strip", true); set(v) = sp.edit().putBoolean("mic_strip", v).apply()
+    /** Pictures that look like photographs, by Google, paid by the user's own Google key ([PhotoFeature]). */
+    var photoAi get() = b("photo_ai", false); set(v) = sp.edit().putBoolean("photo_ai", v).apply()
     /** The microphone goes on listening after each sentence, until it is quiet or the user stops it. */
     var voiceLong get() = b("voice_long", true); set(v) = sp.edit().putBoolean("voice_long", v).apply()
 
@@ -63,6 +65,8 @@ class Prefs(context: Context) {
     /** Key and panel animations (always off when the phone's animations are off). */
     var animations get() = b("animations", true); set(v) = sp.edit().putBoolean("animations", v).apply()
     /** The user's own theme: "background,key,accent" as ARGB ints; "" = none yet. */
+    /** Themes made from a description, see [AiThemes]. */
+    var aiThemes get() = s("ai_themes", ""); set(v) = sp.edit().putString("ai_themes", v).apply()
     var customTheme get() = s("custom_theme", ""); set(v) = sp.edit().putString("custom_theme", v).apply()
     var borderless get() = b("borderless", false); set(v) = sp.edit().putBoolean("borderless", v).apply()
     var accentColor get() = i("accent", 0); set(v) = sp.edit().putInt("accent", v).apply()
@@ -81,6 +85,16 @@ class Prefs(context: Context) {
     var vibrateLevel get() = i("vibrate_level", 1); set(v) = sp.edit().putInt("vibrate_level", v).apply()
     var sound get() = b("sound", false); set(v) = sp.edit().putBoolean("sound", v).apply()
     var soundVolume get() = i("sound_volume", 45); set(v) = sp.edit().putInt("sound_volume", v).apply()
+    /** Which sound: a [SoundPacks] id. */
+    var soundPack get() = s("sound_pack", KeySound.CLICK); set(v) = sp.edit().putString("sound_pack", v).apply()
+    /** How the vibration feels ([KeyVibe]); "" = the usual one. */
+    var vibrateFeel get() = s("vibrate_feel", ""); set(v) = sp.edit().putString("vibrate_feel", v).apply()
+    /** The effect at the finger: an [Fx] id, "theme" (the one that fits the theme, none for plain ones) or "none". */
+    var keyFx get() = s("key_fx", Fx.THEME); set(v) = sp.edit().putString("key_fx", v).apply()
+    /** The wave of Enter, the emoji of a finished word, 100 words in a day. */
+    var fxMoments get() = b("fx_moments", true); set(v) = sp.edit().putBoolean("fx_moments", v).apply()
+    /** The companion at the edge of the strip: a [Buddies] id, "" = none. */
+    var buddy get() = s("buddy", ""); set(v) = sp.edit().putString("buddy", v).apply()
     var popupPreview get() = b("popup_preview", true); set(v) = sp.edit().putBoolean("popup_preview", v).apply()
     var longPressMs get() = i("long_press_ms", 320); set(v) = sp.edit().putInt("long_press_ms", v).apply()
     var keyHints get() = b("key_hints", true); set(v) = sp.edit().putBoolean("key_hints", v).apply()
@@ -118,6 +132,11 @@ class Prefs(context: Context) {
     var translateTarget get() = s("translate_target", "en"); set(v) = sp.edit().putString("translate_target", v).apply()
     /** Provider name for which the live-translate disclosure was accepted; empty = never. */
     var translateDisclosureFor get() = s("translate_ok_for", ""); set(v) = sp.edit().putString("translate_ok_for", v).apply()
+
+    /** The user's own AI buttons, as JSON ([MyActions]). */
+    var myActions get() = s("my_actions", ""); set(v) = sp.edit().putString("my_actions", v).apply()
+    /** The last style chosen for a drawing ([DrawStyle]). */
+    var drawStyle get() = s("draw_style", ""); set(v) = sp.edit().putString("draw_style", v).apply()
 
     /** Shortcuts stored as lines "trigger\u0001expansion". */
     var shortcutsRaw get() = s("shortcuts", ""); set(v) = sp.edit().putString("shortcuts", v).apply()
