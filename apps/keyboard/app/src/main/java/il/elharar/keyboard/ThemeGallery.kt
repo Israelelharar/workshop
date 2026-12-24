@@ -38,7 +38,7 @@ internal class ThemeGallery(private val host: KeyboardHost, private val refresh:
         last = now
         if (groups.none { it.first == only }) only = null
         l += PanelEl.Title("ערכת נושא", "palette", btn = PanelEl.Btn("עוד הגדרות מראה", "settings", look = PanelEl.Look.LINK) { host.openSettings("theme") })
-        if (maker != null && !host.sensitive && host.ai.isReady()) l += PanelEl.Btn("עיצוב לפי תיאור", "wand", BarStyle.CHIP_ACCENT, full = true, ai = true) { maker.show() }
+        if (maker != null && !host.sensitive && host.ai.isReady()) l += PanelEl.Btn("עיצוב לפי תיאור", "design", BarStyle.CHIP_ACCENT, full = true, ai = true) { maker.show() }
         for (g in listOf<String?>(null) + groups.map { it.first }) l += PanelEl.Btn(g ?: "הכל", style = if (g == only) BarStyle.CHIP_ACCENT else BarStyle.CHIP) { only = g; refresh() }
         for ((g, themes) in groups) {
             if (only != null && g != only) continue

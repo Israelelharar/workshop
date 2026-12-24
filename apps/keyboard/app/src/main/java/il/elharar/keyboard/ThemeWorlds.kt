@@ -82,7 +82,7 @@ internal object ThemeWorlds {
             "blocks" -> s.blocks(); "monsters" -> s.monsters(); "comic" -> s.comic(); "arcade" -> s.arcade(); "spacecat" -> s.spacecat(); "undersea" -> s.undersea()
             "castle" -> s.castle(); "candy" -> s.candy(); "robot" -> s.robot(); "dinos" -> s.dinos(); "glowwood" -> s.glowwood(); "wizard" -> s.wizard(); "ninja" -> s.ninja(); "cats" -> s.cats()
         }
-        s.settle(); cv.restore(); g.p.shader = null
+        s.settle(); cv.restore(); g.done()
     }
 
     private const val INK = 0xFF1B1626.toInt()

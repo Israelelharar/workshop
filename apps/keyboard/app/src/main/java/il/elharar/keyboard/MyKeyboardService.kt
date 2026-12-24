@@ -208,6 +208,25 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
     private var aiState: AiState = AiState.Idle
     private var aiSeq = 0
+    /** The request on its way, to stop it. */
+    private var aiAsk: AiAsk? = null
+    /** Where [aiState] belongs, and whether that is here. */
+    private var aiAt: Place? = null
+    private var aiHere = Place.Same.NO
+    /** It ended while the user was at something else: said on the strip. */
+    private var aiOffer = false
+    /** He waved it away: it stays in the tools only. */
+    private var aiQuiet = false
+    /** A line of the strip that was not finished when the keyboard closed, and where the present one is written. */
+    private class Line(val search: Search, val prompt: Prompt?, val text: String, val at: Place)
+    private var line: Line? = null
+    private var lineHere = Place.Same.NO
+    private var lineAt: Place? = null
+    /** A word is being typed since the keyboard opened: it has the strip. */
+    private var midWord = false
+    /** For [Place]. */
+    private var fieldNow = ""
+    private var visit = 0
     private var pendingDisclosure: (() -> Unit)? = null
     private var disclosureText = ""
     private var disclosureTitle = ""
@@ -250,7 +269,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     internal fun panelForTest() = panel
     internal fun startVoiceSnapshotForTest() { voiceSnapshot = readField() }
     internal fun injectAiResultForTest(action: AiAction, text: String) {
-        aiState = AiState.Result(action, text, readField()!!, action.replaces); showContent(Content.TOOLS)
+        showAi(AiState.Result(action, text, readField()!!, action.replaces)); showContent(Content.TOOLS)
     }
     internal fun stripViewForTest() = topBar
     internal fun openToolsForTest() = showContent(Content.TOOLS)
@@ -321,6 +340,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     }
 
     override fun onDestroy() {
+        ThemeArt.clear(); if (!SettingsActivity.open) ThemeMini.clear() // another keyboard was chosen: this process may live on for hours
         watchShots(false)
         voice?.stop()
         clipWatcher?.stop()
@@ -458,6 +478,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         } else clipWatcher?.stop()
     }
 
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) { super.onStartInput(info, restarting); if (!restarting) visit++ }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!::kb.isInitialized) return
@@ -474,7 +496,6 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             cursorAt = info?.let { if (it.initialSelStart == it.initialSelEnd) it.initialSelEnd else -1 } ?: -1; echoAt = -1
             undo.clear()
             resetTranslate()
-            aiSeq++; aiState = AiState.Idle // an answer still on its way belongs to the field that was left
             toolbarPinned = false
             draft = ""
             val chat = "${info?.packageName}/${info?.fieldId}"
@@ -488,12 +509,15 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (fresh) stopVoice() else if (voiceShown.isNotEmpty()) voiceLoose = true
         if (restarting && info?.initialSelEnd == 0) cheer(cursorAt)
         if (restarting && !sensitive) noticeSent() // many apps empty the field this way when a message is sent
-        if (fresh) search = Search.NONE
-        tip = null
+        if (fresh) { holdLine(); search = Search.NONE }
+        fieldNow = Place.field(info)
+        tip = null; offer = null
         // A tip on every third opening only (the toolbar stays reachable the rest of the time), each tip once.
-        if (!restarting && !sensitive && fieldKind == FieldKind.TEXT && prefs.tipsShown < TIPS.size * 3) {
-            if (prefs.tipsShown % 3 == 2) tip = TIPS[prefs.tipsShown / 3]
-            prefs.tipsShown = prefs.tipsShown + 1
+        // The very first opening shows the toolbar; what is new ([Discover]) comes in the few after it.
+        val n = prefs.tipsShown
+        if (!restarting && !sensitive && fieldKind == FieldKind.TEXT && (n < TIPS.size * 3 || Discover.left(prefs))) {
+            if (n % 3 == 2) tip = TIPS.getOrNull(n / 3) else if (n > 0) offer = Discover.next(prefs, theme)
+            prefs.tipsShown = n + 1
         }
         if (fresh) page = when (fieldKind) { FieldKind.NUMBER -> Page.NUMPAD; FieldKind.PHONE -> Page.PHONE; else -> Page.ALPHA }
         // Passwords, emails and web addresses are almost always Latin: open them in English (like Samsung does),
@@ -513,6 +537,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (!restarting) fontSendOn = theme.hasDecorativeFont && prefs.fontSend && !sensitive && fieldKind == FieldKind.TEXT
         updateAutoCap()
         refreshLatestShot(); watchShots(true)
+        if (fresh) leftovers()
         refreshStrip()
         startWantedMic(info)
         feel.show()
@@ -526,6 +551,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         stopVoice()
         // The translation in the field is final once the keyboard goes away: a late answer would be added after it.
         if (search == Search.TRANSLATE) { resetTranslate(); search = Search.NONE }
+        holdLine()
+        if (prefs.incognito || contentMode == Content.TOOLS && aiState is AiState.Error) dropAi() // (a fault that was read is done with)
         if (::kb.isInitialized) kb.cancelAll(keepTaps = finishingInput && onDigits) // (maybe only on the way to the next code box)
         watchShots(false)
         // Nobody is looking: no more tries to translate, and nothing is sent.
@@ -561,7 +588,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        if (::kb.isInitialized) kb.cancelAll()
+        if (::kb.isInitialized) { kb.cancelAll(); kb.rest(); ThemeArt.rest(theme) }
+        if (!SettingsActivity.open) ThemeMini.clear() // (it shows the same previews)
         stopVoice()
         watchShots(false)
     }
@@ -792,9 +820,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     private fun handleText(ic: InputConnection, text: String) {
         val glideWasLast = glideWord != null
         clearTransient()
-        undoHint = false
+        undoHint = false; lineHere = Place.Same.NO; midWord = text.length == 1 && Character.isLetter(text[0])
         toolbarPinned = false
-        tip = null; notice = null
+        tip = null; offer = null; notice = null
         val letter = text.length == 1 && Character.isLetter(text[0])
         val punct = text.length == 1 && text[0] in ".,?!:;"
         if (punct && !lastAutoSpace && !glideWasLast && correctBefore(ic, text)) return
@@ -1215,6 +1243,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         updateAutoCap()
         val items = ArrayList<BarItem>()
         val say = notice
+        val left = leftoverItems()
         when {
             say != null -> {
                 items += BarItem(say, style = BarStyle.CHIP, weight = 1f) { noticeOver.run() }
@@ -1277,6 +1306,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 items += BarItem("מקשיב · עצירה", "mic", BarStyle.CHIP_DANGER, say = "המיקרופון מקשיב. לחיצה עוצרת") { voice?.finish(); refreshStrip() }
             }
             contentMode != Content.KEYS -> items += toolbarItems(active = contentMode)
+            left != null -> items += left
             fontSendOn && !sensitive && theme.hasDecorativeFont -> {
                 val ic = ic()
                 val txt = ((ic?.getTextBeforeCursor(300, 0) ?: "").toString() + (ic?.getTextAfterCursor(300, 0) ?: "").toString()).trim()
@@ -1291,7 +1321,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             else -> {
                 val s = suggestionItems()
                 val t = tip
-                if (undoHint && undo.canUndo() && !sensitive) {
+                val waits = leftoverItems() // the word is known only now
+                if (waits != null) items += waits
+                else if (undoHint && undo.canUndo() && !sensitive) {
                     items += toolsIcon()
                     items += BarItem("שחזר מה שנמחק", "undo", BarStyle.CHIP_ACCENT, weight = 1f) { undoHint = false; doUndo() }
                     items += BarItem(icon = "close", style = BarStyle.ICON) { undoHint = false; refreshStrip() }
@@ -1299,6 +1331,11 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                     items += toolsIcon()
                     items += BarItem(t, style = BarStyle.CHIP, weight = 1f) { tip = null; refreshStrip() }
                     items += BarItem(icon = "close", style = BarStyle.ICON) { tip = null; refreshStrip() }
+                } else if (s.isEmpty() && offer != null && !toolbarPinned) offer?.let { o ->
+                    Discover.seen(prefs, o)
+                    items += toolsIcon()
+                    items += BarItem(o.text, o.icon, BarStyle.CHIP, weight = 1f) { offer = null; discover(o) }
+                    items += BarItem(icon = "close", style = BarStyle.ICON) { offer = null; refreshStrip() }
                 } else if (s.isEmpty() || (toolbarPinned && glidePreview == null)) items += toolbarItems(null) else items += s
             }
         }
@@ -1597,6 +1634,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val h = kb.desiredHeight()
         // Keys that are already there stay: taking them out would drop a key that is being pressed and redraw everything.
         val there = c == Content.KEYS && content.childCount == 1 && content.getChildAt(0) === kb
+        // (the themes change the keys anyway, and a feature may need the memory)
+        if (c != Content.KEYS) kb.backSoon = c != Content.THEMES && c != Content.FEATURE
         if (!there) content.removeAllViews()
         kb.animate().cancel(); kb.alpha = 1f
         when (c) {
@@ -1621,7 +1660,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 if (c == Content.CLIP && changed) refreshLatestShot()
                 panel.setContent(buildPanel(c))
                 content.addView(panel)
-                if (c == Content.THEMES) panel.reveal { it is PanelEl.ThemeCard && it.selected }
+                // From a plain look one comes to see what there is, so the list starts at its top.
+                if (c == Content.THEMES && theme.art != null) panel.reveal { it is PanelEl.ThemeCard && it.selected }
                 if (changed) panel.enter()
             }
         }
@@ -1666,7 +1706,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (clipFilter.isNotEmpty()) {
             val found = clips.search(clipFilter)
             l += PanelEl.Title("חיפוש: $clipFilter", "search", btn = PanelEl.Btn("הצג הכל", "close", look = PanelEl.Look.LINK) { clipFilter = ""; rebuildPanel() })
-            if (found.isEmpty()) l += PanelEl.Empty("לא נמצא", "אין בהיסטוריה טקסט עם \"$clipFilter\".")
+            if (found.isEmpty()) l += PanelEl.Empty("לא נמצא", "אין בהיסטוריה טקסט עם \"$clipFilter\".", "search")
             for (c in found) l += clipCard(c)
             return l
         }
@@ -1707,7 +1747,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         for (clip in all) l += clipCard(clip)
         if (prefs.incognito) {
             val what = "העתקות חדשות לא נשמרות" + if (prefs.clipScreenshots) ", וצילומי מסך לא מוצגים." else "."
-            l += if (all.isEmpty() && fresh == null && pics.isEmpty()) PanelEl.Empty("מצב פרטי דולק", what) else PanelEl.Body("מצב פרטי דולק: $what", tone = PanelEl.Tone.NOTE)
+            l += if (all.isEmpty() && fresh == null && pics.isEmpty()) PanelEl.Empty("מצב פרטי דולק", what, "private") else PanelEl.Body("מצב פרטי דולק: $what", tone = PanelEl.Tone.NOTE)
         } else if (all.isEmpty() && fresh == null) {
             if (pics.isEmpty()) l += PanelEl.Empty("עוד לא העתקת כלום", "מה שתעתיק בכל אפליקציה יופיע כאן, ולחיצה אחת תדביק אותו.")
             else l += PanelEl.Body("טקסטים שתעתיק יופיעו כאן. לחיצה על תמונה מדביקה אותה.", tone = PanelEl.Tone.NOTE)
@@ -1747,6 +1787,13 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     private var undoHint = false
     /** A short tip shown in an empty strip during the first uses. */
     private var tip: String? = null
+    /** Something new to look at, one tap away ([Discover]). */
+    private var offer: Discover? = null
+    private fun discover(o: Discover) = when (o) {
+        Discover.WORLDS -> showContent(Content.THEMES)
+        Discover.MAKE -> { showContent(Content.TOOLS); panel.reveal { it is PanelEl.Btn && it.label == "עריכת תמונה" } }
+        Discover.APPS -> features.firstOrNull { it.id == "apps" }?.tiles()?.firstOrNull()?.action?.invoke() ?: Unit
+    }
 
     /** The field's text around the cursor, with the absolute position of its first letter. Null if the app doesn't tell. */
     private class Caret(val s: Snapshot, val base: Int, val anchor: Int, val focus: Int) { val text = s.before + s.selected + s.after }
@@ -1890,12 +1937,12 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             for (id in Toolbar.hidden(prefs.toolbar)) if (id in SAFE_TOOLS) tool(id, null)?.let { t -> l += PanelEl.Btn(Toolbar.name(id), id, look = PanelEl.Look.TILE) { t.action?.invoke() } }
             return l
         }
-        when (val st = aiState) {
+        when (val st = if (aiHere == Place.Same.SURE) aiState else AiState.Idle) {
             is AiState.Loading -> {
                 l += PanelEl.Title(st.action.label, aiIcon(st.action))
                 l += PanelEl.Loading("חושב… (${ai.providerName()})")
                 l += PanelEl.Body("התוצאה תוצג כאן קודם. הטקסט שלך לא משתנה עד שתאשר.", tone = PanelEl.Tone.NOTE)
-                l += PanelEl.Btn("ביטול", "close", footer = true) { aiSeq++; aiState = AiState.Idle; rebuildPanel() }
+                l += PanelEl.Btn("ביטול", "close", footer = true) { dropAi(); rebuildPanel() }
                 return l
             }
             is AiState.Result -> {
@@ -1910,7 +1957,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                         l += PanelEl.Btn("הוסף", "paste", footer = true) { applyAnyway(st, false) }
                     } else l += PanelEl.Btn("הוסף ליד הסמן", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAnyway(st, false) }
                 } else l += PanelEl.Btn(if (st.replaceField) "החל על הטקסט" else "הכנס", "done", BarStyle.CHIP_ACCENT, footer = true) { applyAiResult(st) }
-                l += PanelEl.Btn("העתק", "copy", footer = true) { copyText(st.text) }
+                l += PanelEl.Btn("העתק", "copy", footer = true) { copyText(st.text); aiQuiet = true }
                 l += PanelEl.Btn("נסה שוב", "retry", footer = true) { if (st.by != null) { aiState = AiState.Idle; st.by.again() } else runAi(st.action, st.asked) }
                 l += PanelEl.Btn("סגור", "close", footer = true) { aiState = AiState.Idle; rebuildPanel() }
                 return l
@@ -1937,8 +1984,8 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }
         // What is ready to use comes first; without a key the AI only offers its settings, below. A special script has its "send" on top.
         val aiFirst = ai.isReady() && !theme.hasDecorativeFont
-        val create = features.filter { !it.onText }.flatMap { it.tiles() }
-        fun making() { if (create.isNotEmpty()) { l += PanelEl.Title("יצירה", "wand", group = true); l += create } }
+        val (link, create) = features.filter { !it.onText }.flatMap { it.tiles() }.partition { it.look == PanelEl.Look.LINK }
+        fun making() { if (create.isNotEmpty()) { l += PanelEl.Title("יצירה", "create", group = true, btn = link.firstOrNull()); l += create } }
         if (aiFirst) { aiTools(l); making() }
         l += PanelEl.Title("כלים", "grid")
         val field = readField()
@@ -1952,7 +1999,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val heb = try { HebrewDate.of(now) } catch (_: Exception) { null }
         if (heb != null) tile(heb, "hcalendar") { insertPlain(heb); showContent(Content.KEYS) }
         tile(greg, "calendar") { insertPlain(greg); showContent(Content.KEYS) }
-        tile("אותיות מיוחדות", "wand") { babelConvert() }
+        tile("אותיות מיוחדות", "letters") { babelConvert() }
         if (field != null && Babel.isEncoded(field.before + field.selected + field.after)) tile("החזר לאותיות רגילות", "undo") { babelRevert() }
         tile("מצב פרטי", "private", on = prefs.incognito) {
             prefs.incognito = !prefs.incognito
@@ -1981,7 +2028,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             return
         }
         if ("translate" in Toolbar.hidden(prefs.toolbar)) l += PanelEl.Btn("תרגום תוך כדי הקלדה", "translate", BarStyle.CHIP_ACCENT, full = true) { toggleTranslate() }
-        l += PanelEl.Btn("יצירה: מדבקות, תמונות ואפליקציות", "sticker", BarStyle.CHIP_ACCENT, full = true) { panel.reveal { it is PanelEl.Btn && it.label == "עריכת תמונה" } }
+        l += PanelEl.Btn("יצירה: מדבקות, תמונות ועוד", "create", BarStyle.CHIP_ACCENT, full = true) { panel.reveal { it is PanelEl.Btn && it.label == "עריכת תמונה" } }
         // Most used first.
         val order = listOf(AiAction.FIX, AiAction.IMPROVE, AiAction.ASK, AiAction.TO_EN)
         l += features.filter { it.onText }.flatMap { it.tiles() }
@@ -2242,6 +2289,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     private fun runAi(action: AiAction, question: String?) {
         if (sensitive || !ai.isReady()) return
         val snap = readField() ?: return
+        dropAi(); aiAt = Place(fieldNow, visit, snap.whole); aiHere = Place.Same.SURE
         var input = if (snap.selected.isNotEmpty()) snap.selected else snap.before + snap.after
         var replaceField = action.replaces
         var note: String? = null
@@ -2267,10 +2315,10 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             showContent(Content.TOOLS); return
         }
         if (input.isBlank()) { aiState = AiState.Error("אין טקסט בשדה. כתוב משהו או סמן טקסט ונסה שוב."); showContent(Content.TOOLS); return }
-        val seq = ++aiSeq
+        val seq = aiSeq
         aiState = AiState.Loading(action)
         showContent(Content.TOOLS)
-        ai.run(if (action == AiAction.ASK) ai.askPrompt() else ai.systemPrompt(action), input, aiAllowed(epoch)) { out, err ->
+        aiAsk = ai.run(if (action == AiAction.ASK) ai.askPrompt() else ai.systemPrompt(action), input, { !sensitive && ai.isReady() }) { out, err -> // (closing the keyboard doesn't undo the tap)
             if (seq != aiSeq) return@run
             ai.takeNotice()?.let { toast(it) }
             val res = if (out != null && action.replaces && action != AiAction.REPLY) TextTools.withEdgesOf(input, out) else out
@@ -2278,8 +2326,52 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             val warn = if (action == AiAction.NIQQUD && res != null &&
                 TranslateLangs.withoutNiqqud(res).trim() != TranslateLangs.withoutNiqqud(input).trim()) "שים לב: הבינה המלאכותית שינתה גם אותיות או מילים. בדוק לפני שמחילים." else null
             aiState = if (res != null && res.isNotBlank()) AiState.Result(action, res, snap, replaceField, warn, question, note) else AiState.Error(err ?: "לא התקבלה תשובה", retry = { runAi(action, question) })
-            if (contentMode == Content.TOOLS) { panel.setContent(toolsPanel()); panel.enter() }
+            // Also while the keyboard is closed or in another field: it was paid for, and waits for the user to come back.
+            if (viewStarted && contentMode == Content.TOOLS && aiHere == Place.Same.SURE) { panel.setContent(toolsPanel()); panel.enter() }
+            else { aiOffer = aiHere != Place.Same.NO; if (viewStarted) refreshStrip() }
         }
+    }
+
+    private fun showAi(st: AiState.Result) { if (aiState is AiState.Loading) dropAi(); aiState = st; aiAt = Place(fieldNow, visit, st.snap.whole); aiHere = Place.Same.SURE; aiOffer = false; aiQuiet = false }
+    /** Also stops a request that is on its way. */
+    private fun dropAi() { aiSeq++; aiAsk?.cancel(); aiAsk = null; aiState = AiState.Idle; aiOffer = false; aiQuiet = false }
+
+    // ---- what was left when the keyboard closed: only in memory, only for the same field, and nothing of private mode ----
+
+    private fun holdLine() {
+        if (!onStrip()) return
+        val at = lineAt; val t = searchBuf.toString()
+        if (at != null && t.isNotBlank() && !prefs.incognito) line = Line(search, prompt, t, at)
+        prompt = null; search = Search.NONE; searchBuf.setLength(0)
+    }
+
+    /** The keyboard opened: does something that was left belong here? The field is read only if there is anything. */
+    private fun leftovers() {
+        if (prefs.incognito) { line = null; dropAi() }
+        if (aiState is AiState.Confirm) aiState = AiState.Idle
+        lineHere = Place.Same.NO; aiHere = Place.Same.NO; aiOffer = false; midWord = false
+        if (sensitive || line == null && aiState === AiState.Idle) return
+        val t by lazy(LazyThreadSafetyMode.NONE) { readField()?.whole }
+        line?.let { lineHere = it.at.same(fieldNow, visit) { t } }
+        aiAt?.let { if (aiState !== AiState.Idle) aiHere = it.same(fieldNow, visit) { t } }
+        aiOffer = !aiQuiet && aiHere != Place.Same.NO && aiState !is AiState.Loading
+        if (aiHere == Place.Same.SURE) rebase()
+    }
+    /** The field is the same one, though the keyboard was closed meanwhile. */
+    private fun rebase() { (aiState as? AiState.Result)?.let { aiState = AiState.Result(it.action, it.text, it.snap.copy(epoch = epoch), it.replaceField, it.warning, it.asked, it.note, it.changed, it.by) } }
+
+    /** What waits, as a line of the strip while no word is being typed; null = nothing. */
+    private fun leftoverItems(): List<BarItem>? {
+        val l = line?.takeIf { lineHere != Place.Same.NO }
+        if (sensitive || contentMode != Content.KEYS || search != Search.NONE || toolbarPinned || (midWord || glideWord != null) && typedWord.isNotEmpty() || l == null && !aiOffer) return null
+        if (l != null) return listOf(toolsIcon(),
+            BarItem(if (lineHere == Place.Same.SURE) "להמשיך: " + l.text.trim() else "להמשיך את מה שהתחלת לכתוב כאן?", "text", BarStyle.CHIP_ACCENT, weight = 1f) {
+                line = null; val p = l.prompt; if (p == null) openAsk(l.text) else host.ask(Prompt(p.hint, p.button, p.icon, l.text, p.onCancel, p.onDone)) },
+            BarItem(icon = "close", style = BarStyle.ICON, say = "מחיקת השורה שהתחלת") { line = null; refreshStrip() })
+        val st = aiState
+        val name = when (st) { is AiState.Result -> "התשובה מוכנה" + if (aiHere == Place.Same.SURE) ": " + (st.by?.title ?: st.action.label) else ""; is AiState.Error -> "הבקשה לא הצליחה. לפרטים"; else -> return null }
+        return listOf(toolsIcon(), BarItem(name, "ai", BarStyle.CHIP_ACCENT, weight = 1f) { aiHere = Place.Same.SURE; aiOffer = false; rebase(); showContent(Content.TOOLS) },
+            BarItem(icon = "close", style = BarStyle.ICON, say = "לא עכשיו") { aiOffer = false; aiQuiet = true; refreshStrip() })
     }
 
     /** The last copied text ("" = none); null = a password or a key, which is never shown or sent. */
@@ -2302,7 +2394,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 if (!putInstead(st)) return
             }
         }
-        aiState = AiState.Idle
+        if (aiState === st) aiState = AiState.Idle // (not the unread answer of something else)
         showContent(Content.KEYS)
     }
 
@@ -2316,7 +2408,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val now = readField() ?: readField() ?: run { toast("האפליקציה לא ענתה, אפשר ללחוץ שוב"); return false }
         val part = s.selected.isNotEmpty()
         if (if (part) now.whole != s.whole else now.whole.trim() != s.whole.trim()) {
-            aiState = AiState.Result(st.action, st.text, s, st.replaceField, st.warning, st.asked, st.note, changed = true, by = st.by)
+            showAi(AiState.Result(st.action, st.text, s, st.replaceField, st.warning, st.asked, st.note, changed = true, by = st.by))
             if (contentMode == Content.TOOLS) rebuildPanel() else showContent(Content.TOOLS)
             return false
         }
@@ -2351,7 +2443,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                     ic.beginBatchEdit(); ic.performContextMenuAction(android.R.id.selectAll); ic.commitText(st.text, 1); ic.endBatchEdit()
                     checkApplied(st, old, again = false)
                 } else {
-                    aiState = AiState.Result(st.action, st.text, st.snap, st.replaceField, "האפליקציה לא נתנה להחליף את הטקסט. אפשר להעתיק ולהדביק.", st.asked, st.note, by = st.by)
+                    showAi(AiState.Result(st.action, st.text, st.snap, st.replaceField, "האפליקציה לא נתנה להחליף את הטקסט. אפשר להעתיק ולהדביק.", st.asked, st.note, by = st.by))
                     showContent(Content.TOOLS)
                 }
             }
@@ -2378,9 +2470,10 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     /** Something the user wrote will go along with the question (said in the box itself). */
     private var askSees = false
 
-    private fun openAsk() {
+    private fun openAsk(start: String = "") {
+        lineAt = Place(fieldNow, visit, readField()?.whole ?: "")
         askSees = sent.isNotEmpty() || readField()?.let { (it.before + it.selected + it.after).isNotBlank() } == true
-        search = Search.AI_ASK; searchBuf.setLength(0)
+        search = Search.AI_ASK; searchBuf.setLength(0); searchBuf.append(start)
         if (page != Page.ALPHA) page = Page.ALPHA
         showContent(Content.KEYS)
         kb.layout = buildLayout()
@@ -2414,6 +2507,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         override fun keys() = showContent(Content.KEYS)
         override fun ask(p: Prompt) {
             if (sensitive) return
+            lineAt = Place(fieldNow, visit, readField()?.whole ?: "")
             prompt = p; search = Search.PROMPT; searchBuf.setLength(0); searchBuf.append(p.start)
             if (page != Page.ALPHA) page = Page.ALPHA
             showContent(Content.KEYS)
@@ -2472,6 +2566,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     private fun submitAsk() {
         val q = searchBuf.toString().trim()
+        if (q.isNotEmpty() && readField() == null) { toast("האפליקציה לא ענתה, אפשר ללחוץ שוב"); return } // the question stays
         search = Search.NONE; searchBuf.setLength(0)
         if (q.isEmpty()) { refreshStrip(); return }
         runAi(AiAction.ASK, q)

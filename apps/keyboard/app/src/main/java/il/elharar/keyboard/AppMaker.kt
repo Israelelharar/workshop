@@ -120,7 +120,7 @@ A full-screen WebView (current Chromium) on a phone: 360-430 px wide, touch, som
 It should look like a polished app from a good studio, not like a web form.
 - Give this app its own character: a palette of its own that fits the subject (never the default purple gradient on white), one strong visual idea (a receipt, a wheel, a dial, a landscape), and one big element that is the point of the screen: the result, the board, the timer.
 - Colors are CSS variables on :root, with a second set in @media(prefers-color-scheme:dark). Text always has a contrast of at least 4.5:1, in both.
-- All text is in simple, warm, correct Hebrew, right to left. Numbers and formulas read left to right. Use logical properties (margin-inline, inset-inline, text-align:start). Money is "120 ₪".
+- All text is in simple, warm, correct Hebrew, right to left. Numbers and formulas read left to right. Use logical properties (margin-inline, inset-inline, text-align:start). Time runs from right to left too: in a chart of days the oldest is on the right and today is on the left. Money is "120 ₪".
 - Touch targets are at least 48 px high, body text at least 16 px, headings heavy (800-900), spacing generous, corners 14-28 px. Nothing is wider than the screen; long lists scroll. Something sensible is shown when there is nothing yet.
 - Small movement makes it alive: a press state on buttons, 150-300 ms transitions, a little celebration when something is won or done. Never decoration that moves all the time.
 A start in this spirit, to vary and not to copy:
@@ -135,7 +135,7 @@ button{font:inherit;font-weight:800;border:0;min-height:52px;border-radius:18px;
 - Text that the user typed goes into the page with textContent, or escaped.
 - Check empty and odd input (0, nothing, very large), and never show NaN, undefined or an error text.
 - Timers count with Date.now(), not by adding up ticks, and stay right after the app was in the background.
-- Games: canvas or DOM that fills the free height, requestAnimationFrame with real time differences, control by swipe, drag or tap (pointer events, touch-action:none on the board), a start screen with one line of instructions, score and a saved record, rising difficulty, pause on visibilitychange, play again without reloading. Fair and fun in the first ten seconds.
+- Games: canvas or DOM that fills the free height, requestAnimationFrame with real time differences, control by swipe, drag or tap (pointer events, touch-action:none on the board), a background that is a place (sky, hills, a room) and not one flat color, a start screen with one line of instructions, score and a saved record, rising difficulty, pause on visibilitychange, play again without reloading. Fair and fun in the first ten seconds.
 - Sound only by WebAudio, short and quiet, created after the first touch.
 - Draw your own pictures and give your own names; do not copy characters, logos or the look of a known game or brand.
 - Icon-only buttons have an aria-label.

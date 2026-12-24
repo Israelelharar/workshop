@@ -345,7 +345,7 @@ class ServiceTest {
             srv.delayMs = 400
             start(prefs = aiOn); type("סוד קטן")
             aiRun(srv, "תקן שגיאות", "הסוד שלי", wait = false)
-            svc.onStartInputView(svc.testInfo, false); idle()
+            svc.onFinishInputView(true); svc.onFinishInput(); ic.editable.clear(); svc.onStartInput(svc.testInfo, false); svc.onStartInputView(svc.testInfo, false); idle()
             repeat(80) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
             svc.openToolsForTest(); idle()
             assertTrue(srv.requests == 1 && panelEls().none { it is PanelEl.Body && it.text.contains("הסוד") })

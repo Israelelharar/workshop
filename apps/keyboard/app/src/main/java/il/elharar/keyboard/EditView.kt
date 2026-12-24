@@ -62,8 +62,14 @@ class EditView(private val ui: Ui, private val host: Host) : View(ui.ctx) {
     private val scale: Float get() = m.mapRadius(1f)
     private fun photoPoint(x: Float, y: Float): FloatArray { pt[0] = x; pt[1] = y; inv.mapPoints(pt); return pt }
 
+    private fun nothing(c: Canvas) {
+        val x = width / 2f; val y = height / 2f; val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ui.soft; textAlign = Paint.Align.CENTER; textSize = ui.dp(17f); typeface = ui.medium }
+        c.drawCircle(x, y - ui.dp(24f), ui.dp(52f), p); Glyphs.draw(c, "image", x, y - ui.dp(24f), ui.dp(44f), ui.accent)
+        p.color = ui.sub; c.drawText("איזו תמונה לערוך?", x, y + ui.dp(60f), p)
+    }
+
     override fun onDraw(c: Canvas) {
-        val ph = host.photo ?: return; val s = host.state ?: return
+        val ph = host.photo ?: return nothing(c); val s = host.state ?: return
         place(s)
         val r = shown(s); val on = RectF(); m.mapRect(on, r)
         c.save(); c.clipRect(on); c.concat(m)

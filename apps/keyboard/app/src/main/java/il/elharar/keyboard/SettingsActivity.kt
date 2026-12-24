@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -42,7 +43,7 @@ class SettingsActivity : Activity() {
     private var setupState = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState); open = true
         prefs = Prefs(this)
         secure = SecureStore(this)
         ui = Ui(this)
@@ -221,7 +222,7 @@ class SettingsActivity : Activity() {
         currentFocus?.clearFocus() // saves fields that save on focus loss
     }
 
-    override fun onDestroy() { super.onDestroy(); screen.onLeave(); ThemeMini.clear() }
+    override fun onDestroy() { super.onDestroy(); open = false; screen.onLeave(); ThemeMini.clear() }
 
     // ---------- used by the screens ----------
 
@@ -259,9 +260,25 @@ class SettingsActivity : Activity() {
         try { @Suppress("DEPRECATION") startActivityForResult(i, PICK_BG) } catch (_: Exception) { toast("אין אפליקציה לבחירת תמונות") }
     }
 
+    fun saveBackup() = files(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE, AppBackup.name()), SAVE_BACKUP)
+    fun openBackup() = files(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OPEN_BACKUP)
+    private fun files(i: Intent, code: Int) = try { @Suppress("DEPRECATION") startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (_: Exception) { toast("אין בטלפון אפליקציה לבחירת קבצים") }
+    private fun backup(save: Boolean, uri: Uri) {
+        toast(if (save) "שומר…" else "משחזר…")
+        val c = applicationContext
+        Thread {
+            val s = try {
+                if (save) (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { AppBackup.write(c, prefs, it) }.let { if (it == 0) "הגיבוי נשמר" else if (it == 1) "הגיבוי נשמר, עם אפליקציה אחת" else "הגיבוי נשמר, עם $it אפליקציות" }
+                else AppBackup.told((c.contentResolver.openInputStream(uri) ?: throw java.io.IOException()).use { AppBackup.read(c, prefs, it) })
+            } catch (_: Throwable) { if (save) "הגיבוי לא נשמר. אפשר לנסות מקום אחר" else "לא הצלחתי לקרוא את הקובץ" }
+            runOnUiThread { toast(s); if (!isDestroyed) screen.returned() }
+        }.start()
+    }
+
     @Deprecated("plain Activity API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if ((requestCode == SAVE_BACKUP || requestCode == OPEN_BACKUP) && resultCode == RESULT_OK) { backup(requestCode == SAVE_BACKUP, data?.data ?: return); return }
         if (requestCode == PICK_BG && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             if (savingBg) { toast("עדיין שומר את התמונה הקודמת…"); return }
@@ -320,6 +337,8 @@ class SettingsActivity : Activity() {
     companion object {
         const val REQ_MIC = 7
         const val REQ_PHOTOS = 8
-        const val PICK_BG = 11
+        const val PICK_BG = 11; const val SAVE_BACKUP = 12; const val OPEN_BACKUP = 13
+        /** The settings are there (maybe behind another app). */
+        var open = false; private set
     }
 }

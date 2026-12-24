@@ -231,9 +231,12 @@ class AiClient(private val prefs: Prefs, private val secure: SecureStore) {
      * Runs on a background thread; [done] is called on the main thread with (result, errorMessage).
      * [fast]: answer without the model's "thinking" step (live translation), if the model allows that.
      */
-    fun run(system: String, user: String, allowed: () -> Boolean, fast: Boolean = false, done: (String?, String?) -> Unit) =
+    fun run(system: String, user: String, allowed: () -> Boolean, fast: Boolean = false, done: (String?, String?) -> Unit): AiAsk {
+        val a = AiAsk(system, user, depth = if (fast) 0 else 2)
         if (Secrets.inText(system)) done(null, Secrets.IN_WISH) // the writing style goes along in it
-        else make(AiAsk(system, user, depth = if (fast) 0 else 2), allowed) { out, err -> done(out?.let { unquote(it, user) }, err) }
+        else make(a, allowed) { out, err -> done(out?.let { unquote(it, user) }, err) }
+        return a
+    }
 
     /** The same for things to create (pictures, small apps) and for questions about a picture: the answer comes as it is. */
     fun make(ask: AiAsk, allowed: () -> Boolean, done: (String?, String?) -> Unit) {

@@ -41,6 +41,13 @@ class RunActivity : Activity(), SafeWeb.Host {
     /** Pages finished of the present app; an old check must not judge a new page. */
     private var turn = 0
     private var active = false
+    /** A change that was written and not sent. */
+    private var typed = ""
+    /** The words that waited, as they came from the list. */
+    private var offered = ""
+    private var asking = false
+    /** What stands in place of the page, to be shown again in other colors. */
+    private var told: (() -> Unit)? = null
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -52,6 +59,24 @@ class RunActivity : Activity(), SafeWeb.Host {
         AppsActivity.bars(this, ui)
         if (!take(intent)) return
         load()
+        if (s == null) wanted(intent) else { typed = s.getString(CHANGE).orEmpty(); offered = s.getString(WAS).orEmpty(); if (s.getBoolean(ASK)) change() }
+    }
+    /** Comes with words that were not used yet. */
+    private fun wanted(i: Intent?) {
+        if (asking) return
+        val t = i?.getStringExtra(CHANGE) ?: return; i.removeExtra(CHANGE); typed = t; offered = t
+        if (i.getBooleanExtra(ASK, false)) change()
+    }
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putString(CHANGE, typed); o.putString(WAS, offered); o.putBoolean(ASK, asking) }
+
+    /** The phone went from light to dark or back. The page stays as it is and changes its own colors: loading it again would lose what is open in it. */
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c)
+        if (!::app.isInitialized || Themes.isNight(this) == ui.night) return
+        ui = Ui(this); theme.applyStyle(R.style.AppTheme, true); root.setBackgroundColor(ui.bg); window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(ui.bg)); AppsActivity.bars(this, ui)
+        val w = web; val fault = strip.visibility == View.VISIBLE
+        if (w != null) { stage.removeView(w); build(); w.setBackgroundColor(ui.bg); stage.addView(w, FrameLayout.LayoutParams(-1, -1)) } else { build(); told?.invoke() }
+        if (fault) fault()
     }
 
     /** False = there is no such app (any more). */
@@ -70,6 +95,7 @@ class RunActivity : Activity(), SafeWeb.Host {
         val was = app; val w = web
         if (!take(i)) return
         if (was.id != app.id || was.version != app.version || w == null) load() else stage.addView(w.apply { (parent as? FrameLayout)?.removeView(this) }, FrameLayout.LayoutParams(-1, -1))
+        wanted(i)
     }
 
     private fun build() {
@@ -166,7 +192,7 @@ class RunActivity : Activity(), SafeWeb.Host {
     }
 
     private fun message(title: String, text: String, button: String?) {
-        drop(); stage.removeAllViews()
+        drop(); stage.removeAllViews(); told = { message(title, text, button) }
         val c = ui.column().apply { gravity = Gravity.CENTER; setPadding(ui.dp(32), 0, ui.dp(32), 0) }
         c.addView(ui.text(title, 21f, ui.text, ui.bold).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; Ui.heading(this) })
         c.addView(ui.text(text, 15.5f, ui.sub).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, ui.dp(10), 0, ui.dp(20)) })
@@ -206,14 +232,21 @@ class RunActivity : Activity(), SafeWeb.Host {
     // ---------- changing ----------
 
     private fun change() {
-        val e = ui.edit("למשל: תוסיף כפתור איפוס, ושהצבע יהיה כחול", "", multi = true).apply { minLines = 3; id = R_CHANGE }
+        if (asking) return
+        val e = ui.edit("למשל: תוסיף כפתור איפוס, ושהצבע יהיה כחול", typed, multi = true).apply { minLines = 3; id = R_CHANGE; setSelection(text.length) }
+        e.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { typed = s.toString() }
+        })
+        asking = true
         Sheet(ui, "מה לשנות ב\"${app.name}\"?", "כותבים במילים פשוטות. הגרסה הקיימת נשמרת, ומה ששמרת באפליקציה נשאר.").add(e)
             .add(ui.text("הקוד של האפליקציה והבקשה נשלחים לבינה המלאכותית.", 13f, ui.sub))
-            .button("לשנות", Ui.Kind.PRIMARY) { val s = e.text.toString().trim(); if (s.isEmpty()) { toast("צריך לכתוב מה לשנות"); false } else { toMaker(AppMaker.Kind.CHANGE, s); true } }
-            .button("ביטול").show()
+            .button("לשנות", Ui.Kind.PRIMARY) { val s = e.text.toString().trim(); if (s.isEmpty()) { toast("צריך לכתוב מה לשנות"); false } else { typed = ""; toMaker(AppMaker.Kind.CHANGE, s); true } }
+            .button("ביטול") { typed = ""; true }.apply { setOnDismissListener { asking = false } }.show() // a tap beside it only closes it
         e.requestFocus()
     }
-    private fun toMaker(k: AppMaker.Kind, text: String) = startActivity(AppsActivity.work(this, k, text, app.id))
+    private fun toMaker(k: AppMaker.Kind, text: String) = startActivity(AppsActivity.work(this, k, text, app.id, offered))
 
     /** The menu changed something about this app. */
     fun changed() {
@@ -243,13 +276,15 @@ class RunActivity : Activity(), SafeWeb.Host {
 
     companion object {
         const val SCHEME = "miniapp"
+        private const val CHANGE = "change"; private const val ASK = "ask"; private const val WAS = "was"
         const val R_CHANGE = 0x00A99001
         private var begun = false
         private var resumed = 0
         private const val CHECK = "(function(){var b=document.body;if(!b)return 0;var n=0;b.querySelectorAll('canvas,svg,img,input,button,textarea,select').forEach(function(e){var r=e.getBoundingClientRect();if(r.width>4&&r.height>4)n++});return n*5+(b.innerText||'').trim().length})()"
 
         fun intent(ctx: Context, id: String): Intent = Intent(Intent.ACTION_VIEW, Uri.fromParts(SCHEME, id, null), ctx, RunActivity::class.java)
-        fun open(ctx: Context, id: String) = ctx.startActivity(intent(ctx, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        /** [change]: words for a change that were not used yet; [ask]: show them at once. */
+        fun open(ctx: Context, id: String, change: String = "", ask: Boolean = false) = ctx.startActivity(intent(ctx, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { if (change.isNotEmpty()) putExtra(CHANGE, change).putExtra(ASK, ask) })
     }
 }
 

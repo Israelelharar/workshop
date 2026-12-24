@@ -16,12 +16,15 @@ import android.graphics.Shader
  * written once with plain numbers and placed with [at]. Belongs to one thread at a time.
  */
 internal class Pen {
-    lateinit var c: Canvas
+    var c = NOWHERE
     val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     val path = Path()
     val r = RectF()
     private val paths = HashMap<String, Path>()
     private val src = Rect()
+
+    /** Lets go of the canvas: its picture (a whole scene is megabytes) must not live as long as this kit. */
+    fun done() { c = NOWHERE; p.shader = null }
 
     fun fill(color: Int): Paint { p.shader = null; p.style = Paint.Style.FILL; p.color = color; return p }
     fun pen(color: Int, width: Float): Paint {
@@ -90,6 +93,7 @@ internal class Pen {
     }
 
     companion object {
+        private val NOWHERE = Canvas()
         fun a(color: Int, alpha: Float) = Tint.alpha(color, (alpha * 255).toInt().coerceIn(0, 255))
         fun mix(x: Int, y: Int, t: Float) = Tint.mix(x, y, t)
         fun lite(x: Int, t: Float) = Tint.mix(x, Color.WHITE, t)

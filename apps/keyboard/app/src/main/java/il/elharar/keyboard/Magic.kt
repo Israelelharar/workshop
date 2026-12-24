@@ -112,7 +112,7 @@ class MagicFeature(host: KeyboardHost, private val see: SeeFeature? = null) : An
                 l += PanelEl.Btn("ביטול", "close", footer = true) { show(Ui.Main) }
             }
             is Ui.Note -> {
-                l += PanelEl.Empty(u.title, u.text)
+                l += PanelEl.Empty(u.title, u.text, "chat")
                 see?.let { s -> l += PanelEl.Btn("מצילום מסך", "image", BarStyle.CHIP_ACCENT, footer = true) { ui = Ui.Main; s.start() } }
                 l += PanelEl.Btn("חזרה", "close", footer = true) { show(Ui.Main) }
             }
@@ -141,13 +141,8 @@ class MagicFeature(host: KeyboardHost, private val see: SeeFeature? = null) : An
         l += PanelEl.Title("קסמים", "wand", btn = last?.let { d -> PanelEl.Btn("התשובה האחרונה", "undo", look = PanelEl.Look.LINK) { state = d; host.open(this) } })
         l += PanelEl.Body(if (text.isBlank()) "השדה ריק: בוחרים, וכותבים בכמה מילים על מה." else (if (f!!.selected.isNotEmpty()) "על מה שסימנת: " else "על הטקסט: ") + short(text, 60), tone = PanelEl.Tone.NOTE)
         val mine = MyActions.all(host.prefs)
-        l += PanelEl.Title("הכפתורים שלי", "⭐", group = true, btn = if (mine.isEmpty()) null else PanelEl.Btn("עריכה", "settings", look = PanelEl.Look.LINK) { host.openSettings("mine") })
-        for (m in mine) l += tile(m.name, m.icon, onLong = { host.openSettings("mine") }) { cast(Spell(m.id, m.name, m.icon, "על איזה טקסט?", { Ask.mine(m.wish, it) }, refine = true)) }
-        if (mine.isEmpty()) {
-            l += PanelEl.Body("כפתור שעושה בדיוק מה שביקשת, במילים שלך.", tone = PanelEl.Tone.NOTE)
-            l += PanelEl.Btn("כפתור חדש", "✏️") { create() }
-            l += PanelEl.Btn("מדוגמה", "✨") { show(Ui.Examples) }
-        } else if (mine.size < MyActions.MAX) l += tile("כפתור חדש", "✏️") { create() }
+        // Who has none yet meets the ready ones first.
+        if (mine.isNotEmpty()) own(l, mine)
         l += PanelEl.Title("לענות להודעה", "💬", group = true)
         l += tile("3 תשובות", "💬") { replies() }
         see?.let { s -> l += tile("מצילום מסך", "📷") { s.start() } }
@@ -155,7 +150,18 @@ class MagicFeature(host: KeyboardHost, private val see: SeeFeature? = null) : An
             l += PanelEl.Title(title, icon, group = true)
             for (s in spells) l += tile(s.label, s.icon) { cast(s) }
         }
+        if (mine.isEmpty()) own(l, mine)
         l += PanelEl.Body("הטקסט נשלח אל ${host.ai.providerName()} רק כשלוחצים, והתוצאה מוצגת לפני שמשהו משתנה.", tone = PanelEl.Tone.NOTE)
+    }
+
+    private fun own(l: ArrayList<PanelEl>, mine: List<MyAction>) {
+        l += PanelEl.Title("הכפתורים שלי", "⭐", group = true, btn = if (mine.isEmpty()) null else PanelEl.Btn("עריכה", "settings", look = PanelEl.Look.LINK) { host.openSettings("mine") })
+        for (m in mine) l += tile(m.name, m.icon, onLong = { host.openSettings("mine") }) { cast(Spell(m.id, m.name, m.icon, "על איזה טקסט?", { Ask.mine(m.wish, it) }, refine = true)) }
+        if (mine.isEmpty()) {
+            l += PanelEl.Body("כפתור שעושה בדיוק מה שביקשת, במילים שלך.", tone = PanelEl.Tone.NOTE)
+            l += PanelEl.Btn("כפתור חדש", "✏️") { create() }
+            l += PanelEl.Btn("מדוגמה", "✨") { show(Ui.Examples) }
+        } else if (mine.size < MyActions.MAX) l += tile("כפתור חדש", "✏️") { create() }
     }
 
     private fun cast(s: Spell) {

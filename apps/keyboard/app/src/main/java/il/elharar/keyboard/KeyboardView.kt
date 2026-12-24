@@ -107,6 +107,8 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     private var rowTops = FloatArray(0)
     private var rowHeight = 0f
     private var geometryDirty = true
+    /** One outline of each size: a board has a few, and pages and languages share most of them. */
+    private val forms = ArrayList<KeyForm>()
     /** The finished resting keyboard, and under it the same without labels (redrawn far less often). */
     private var cache: Bitmap? = null
     private var bodies: Bitmap? = null
@@ -150,7 +152,11 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     fun dirty() { cacheDirty = true; bodiesDirty = true; invalidate() }
 
     /** Only what is written on the keys changed. */
-    private fun labelsDirty() { cacheDirty = true; invalidate() }
+    private fun labelsDirty() { labelsDirty = true; invalidate() }
+    private var labelsDirty = false
+    /** What the labels in the cached picture depend on, when it was made. Opening the keyboard sets some of it back and forth. */
+    private var written: Any? = null
+    private fun writing() = listOf(shiftState, enterIcon, showHints, labelSize, cursorDragging, spaceSwipeLang)
 
     init { readFonts(theme) }
 
@@ -178,7 +184,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     /** Keeps the current picture and lets it dissolve over the new one. Input is never held back by it. */
     private fun startCrossfade() {
         val old = cache ?: return
-        if (cacheDirty || !isAttachedToWindow || !isShown || !moving()) return
+        if (cacheDirty || labelsDirty || !isAttachedToWindow || !isShown || !moving()) return
         ghost?.recycle(); ghost = old; cache = null; ghostStart = 0L
     }
 
@@ -223,6 +229,8 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         val gapX = 2.6f * dp; val gapY = 4.2f * dp
         val shape = KeyMaterials.shape(theme.keyStyle, keyShape)
         rowTops = FloatArray(layout.rows.size + 1)
+        if (forms.size > MAX_FORMS) forms.clear()
+        fun form(r: RectF) = forms.firstOrNull { it.fits(r, shape, dp) }.let { like -> KeyForm(r, shape, dp, like).also { if (like == null) forms += it } }
         var top = padTop
         layout.rows.forEachIndexed { ri, row ->
             rowTops[ri] = top
@@ -231,7 +239,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             val start = keys.size
             row.keys.forEach { k ->
                 val kw = k.width * unit
-                keys += KeyGeom(k, RectF(px(x + gapX), px(top + gapY / 2), px(x + kw - gapX), px(top + rowH - gapY / 2)), x, x + kw, ri).also { it.form = KeyForm(it.rect, shape, dp); it.role = KeyRole(k.kind, ri, ((it.rect.centerX() / unit - k.width / 2) + 0.25f).toInt()) }
+                keys += KeyGeom(k, RectF(px(x + gapX), px(top + gapY / 2), px(x + kw - gapX), px(top + rowH - gapY / 2)), x, x + kw, ri).also { it.form = form(it.rect); it.role = KeyRole(if (k.kind == KeyKind.SPACE && it.rect.width() < 100 * dp) KeyKind.FUNCTION else k.kind, ri, ((it.rect.centerX() / unit - k.width / 2) + 0.25f).toInt()) }
                 x += kw
             }
             // Extend touch areas so there are no dead zones at row edges.
@@ -316,6 +324,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
     override fun onDraw(canvas: Canvas) {
         if (geometryDirty) computeGeometry()
         if (width <= 0 || height <= 0) return
+        if (labelsDirty) { labelsDirty = false; if (written != writing()) cacheDirty = true }
         if (cacheDirty || cache == null || cache!!.width != width || cache!!.height != height) try { renderCache() } catch (_: OutOfMemoryError) { drawPlain(canvas); return }
         canvas.drawBitmap(cache!!, 0f, 0f, null)
         val now = SystemClock.uptimeMillis()
@@ -373,16 +382,21 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         painter.setup(theme, keyShape, bgImage != null); trail.setup(theme); styleDirty = false; painter.frostFrom(null)
         bgShader = bgShader ?: LinearGradient(0f, 0f, 0f, height.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
         drawBackground(c)
-        for (kg in keys) drawLive(c, kg, if (isDown(kg)) 1f else 0f, -1f)
+        for (kg in keys) drawLive(c, kg, if (isDown(kg)) 1f else 0f, -1f, spare = false)
     }
 
     /** Test hook: a phone without memory. */
     internal var bitmaps: (Int, Int) -> Bitmap = { w, h -> Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
 
+    /** Test hooks: how often the whole board was drawn, and how often its keys were painted too. */
+    internal var drawn = 0; private set
+    internal var painted = 0; private set
+    internal fun formsForTest(): List<KeyForm> = forms
+
     /** Redraws the resting keyboard: background and keys only when they changed, then the labels. */
     private fun renderCache() {
         if (bodies.let { it == null || it.width != width || it.height != height }) { bodies = sized(bodies); bodiesDirty = true }
-        val base = bodies!!
+        val base = bodies!!; drawn++; if (bodiesDirty) painted++
         if (styleDirty) { painter.setup(theme, keyShape, bgImage != null); trail.setup(theme); styleDirty = false }
         if (bodiesDirty) {
             bgShader = LinearGradient(0f, 0f, 0f, height.toFloat(), theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
@@ -399,7 +413,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         for (kg in keys) {
             if (kg.key.code == Codes.SHIFT && shiftState > 0) drawLive(c, kg, 0f, -1f) else drawFace(c, kg)
         }
-        cacheDirty = false
+        cacheDirty = false; written = writing()
     }
 
     /** Borderless style: letters stand directly on the background until pressed (function keys keep their frame). */
@@ -407,9 +421,9 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
 
     /**
      * A key in motion, drawn over the cached picture: [press] 1 = fully down, 0 = at rest (slightly negative while it
-     * springs back); [bloom] 0..1 = progress of the release glow, -1 = none.
+     * springs back); [bloom] 0..1 = progress of the release glow, -1 = none. [spare] = there is memory to prepare pictures of keys.
      */
-    private fun drawLive(c: Canvas, kg: KeyGeom, press: Float, bloom: Float) {
+    private fun drawLive(c: Canvas, kg: KeyGeom, press: Float, bloom: Float, spare: Boolean = true) {
         val r = kg.rect; val f = kg.form ?: return
         // Wipe the resting key first: a pressed key is smaller, and glass must not lie on glass.
         c.save(); c.clipRect(r.left - 2.6f * dp, r.top - 2 * dp, r.right + 2.6f * dp, r.bottom + 2 * dp); drawBackground(c); c.restore()
@@ -421,7 +435,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             c.scale(s, s, r.centerX(), r.centerY() + r.height() * 0.12f)
         }
         val bare = isBare(kg); val onKey = !bare || bloom < 0f
-        if (onKey && painter.styled) painter.live(c, kg, keyBg(k), p, k.code == Codes.SHIFT && shiftState > 0)
+        if (onKey && painter.styled) painter.live(c, kg, keyBg(k), p, k.code == Codes.SHIFT && shiftState > 0, keys, if (spare) this else null)
         else if (onKey) {
             if (p < 0.5f) painter.contact(c, f, 1f - 2 * p)
             painter.body(c, f, pressedBg(k, p), k.kind == KeyKind.ENTER, p)
@@ -491,7 +505,7 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
             Codes.SPACE -> {
                 if (cursorDragging) Icons.draw(c, if (spaceSwipeLang) "lang" else "cursor", cx, cy, iconSize, theme.hint)
                 else {
-                    textPaint.typeface = uiFont; textPaint.textSize = r.height() * 0.27f; textPaint.color = theme.hint
+                    textPaint.typeface = uiFont; textPaint.textSize = r.height() * 0.27f; textPaint.color = if (painter.styled && kg.role.kind == KeyKind.FUNCTION) theme.fnLabel else theme.hint
                     c.drawText(k.label, cx, cy - (textPaint.ascent() + textPaint.descent()) / 2, textPaint)
                 }
             }
@@ -975,12 +989,22 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         super.onDetachedFromWindow()
         if (trackers.size() > 0) cancelAll() // a key that was held must not come back pressed
         handler.removeCallbacksAndMessages(null)
-        cache?.recycle(); cache = null; bodies?.recycle(); bodies = null; ghost?.recycle(); ghost = null
-        painter.trim()
+        ghost?.recycle(); ghost = null
+        if (!backSoon) release()
     }
+
+    /** A panel takes the place of the keys for a moment: their pictures stay, so coming back to type is instant. */
+    var backSoon = false; set(v) { field = v; if (!v && !isAttachedToWindow) release() }
+
+    /** Gives back the pictures of a keyboard that is not on the screen. */
+    private fun release() { cache?.recycle(); cache = null; bodies?.recycle(); bodies = null; painter.trim() }
+
+    /** The whole keyboard was hidden. */
+    fun rest() { backSoon = false; if (!geometryDirty) painter.rest(keys) }
 
     companion object {
         const val PRESS_MS = 55f
+        private const val MAX_FORMS = 24
         const val FADE_MS = 200f
         const val GHOST_MS = 170f
         const val TRAIL_FADE_MS = 240f

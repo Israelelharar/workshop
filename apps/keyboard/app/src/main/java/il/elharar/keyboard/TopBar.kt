@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -101,6 +103,7 @@ class TopBar(context: Context) : View(context) {
     private val ui: Typeface = Themes.uiFont(context)
     private val medium: Typeface = Draw.medium(context)
     private val uiBold: Typeface = Draw.bold(context)
+    private var calm: RadialGradient? = null; private var calmFor: KbTheme? = null; private var calmX = 0f
     private var scrollX0 = 0f
     private var contentW = 0f
     private val scroller = OverScroller(context)
@@ -200,14 +203,28 @@ class TopBar(context: Context) : View(context) {
             val word = it.style == BarStyle.WORD || it.style == BarStyle.BEST
             if (word || it.weight > 0 && it.font == null && it.style != BarStyle.FIELD) {
                 val tw = text.measureText(it.label); val room = iw - (if (word) 14 else if (it.icon != null) 52 else 28) * dp
-                if (tw > room && room > 0) { size = max(text.textSize * room / tw * 0.99f, min(text.textSize, (if (word) 13f else 11.5f) * dp)); text.textSize = size }
+                if (tw > room && room > 0) {
+                    val least = min(text.textSize, (if (word) 13f else 11.5f) * dp)
+                    size = max(text.textSize * room / tw * 0.99f, least); text.textSize = size
+                    // A whole sentence (a tip, a notice) takes two lines before it loses its end.
+                    if (!word && text.measureText(it.label) > room) {
+                        text.textSize = min(12.5f * dp * k, h / 3.4f).also { s -> size = s }
+                        var two = twoLines(it.label, room)
+                        if (two == null) { text.textSize = least; size = least; two = twoLines(it.label, room) }
+                        if (two != null) { sizes += size; fitted += two; continue }
+                    }
+                }
+            }
+            if (it.style == BarStyle.FIELD && it.label.isEmpty()) {
+                val tw = text.measureText(it.hint); val room = iw - 54 * dp
+                if (tw > room && room > 0) { size = max(text.textSize * room / tw * 0.99f, 11.5f * dp); text.textSize = size }
             }
             sizes += size
             fitted += when (it.style) {
                 BarStyle.ICON -> ""
                 BarStyle.WORD, BarStyle.BEST -> Draw.fitStart(it.label, iw - 14 * dp, text)
                 BarStyle.FIELD -> if (it.label.startsWith(WARN)) Draw.fitStart(it.label.removePrefix(WARN).trim(), iw - 56 * dp, text)
-                    else if (it.label.isEmpty()) Draw.fitStart(it.hint.ifEmpty { "הקלד לחיפוש…" }, iw - 60 * dp, text)
+                    else if (it.label.isEmpty()) fitHint(it.hint.ifEmpty { "הקלד לחיפוש…" }, iw - 54 * dp)
                     else Draw.fitEnd(it.label, iw - (if (it.busy) 76 else 58) * dp, text)
                 else -> {
                     val avail = iw - 28 * dp - if (it.icon != null) 24 * dp else 0f
@@ -219,6 +236,24 @@ class TopBar(context: Context) : View(context) {
         contentW = x + 4 * dp
         scrollX0 = scrollX0.coerceIn(0f, maxScroll())
     }
+
+    /** [s] on two lines that both fit in [room] ("\n" between them), as even as possible; null if there is no such place. */
+    private fun twoLines(s: String, room: Float): String? {
+        var best: String? = null; var least = room
+        for (i in s.indices) if (s[i] == ' ') {
+            val a = s.substring(0, i); val b = s.substring(i + 1); val w = max(text.measureText(a), text.measureText(b))
+            if (w <= least) { least = w; best = a + "\n" + b }
+        }
+        return best
+    }
+
+    /** A hint that is too long ends after its first part: a whole short sentence says more than half of a long one. */
+    private fun fitHint(s: String, room: Float): String {
+        if (text.measureText(s) <= room) return s
+        val end = listOf("? ", ". ", " - ", ": ").mapNotNull { m -> s.indexOf(m).takeIf { it > 0 }?.let { if (m[0] == '?') it + 1 else it } }.minOrNull()
+        return if (end != null) Draw.fitStart(s.substring(0, end), room, text) else twoLines(s, room) ?: Draw.fitStart(s, room, text)
+    }
+
     private fun maxScroll() = max(0f, contentW - (width - inset))
 
     override fun computeScroll() {
@@ -253,6 +288,13 @@ class TopBar(context: Context) : View(context) {
                 postInvalidateOnAnimation()
             }
         }
+        // The companion needs a quiet place: a character of the scene right behind it would look like a part of it.
+        if (inset > 0 && theme.art != null && img == null) {
+            val x = width - inset / 2f; val y = height * 0.44f
+            val g = calm?.takeIf { calmFor == theme && calmX == x } ?: RadialGradient(x, y, inset * 0.86f,
+                intArrayOf(theme.bgTop, KeyboardView.withAlpha(theme.bgTop, 0xEC), KeyboardView.withAlpha(theme.bgTop, 0)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP).also { g -> g.setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, 0.7f, x, y) }); calm = g; calmFor = theme; calmX = x }
+            paint.color = 0xFF000000.toInt(); paint.shader = g; c.drawRect(x - inset, 0f, width.toFloat(), height.toFloat(), paint); paint.shader = null
+        }
         c.save()
         if (inset > 0) c.clipRect(0, 0, width - inset, height)
         c.translate(-scrollX0, 0f)
@@ -267,22 +309,29 @@ class TopBar(context: Context) : View(context) {
             val r = rects.getOrNull(i) ?: continue
             if (r.right < scrollX0 || r.left > scrollX0 + width) continue
             val it = items[i]; val down = i == pressed; val shown = fitted[i]
-            if (veil && !bar) drawVeil(c, it, r, shown)
+            if (veil && !bar) drawVeil(c, it, i, r, shown)
             when (it.style) {
                 BarStyle.ICON -> drawIcon(c, it, r, down)
                 BarStyle.WORD, BarStyle.BEST -> drawWord(c, it, i, r, down, shown, if (fade < 1f && fresh.getOrElse(i) { false }) 0.25f + 0.75f * fade else 1f)
-                BarStyle.FIELD -> drawField(c, it, r, shown, moving)
+                BarStyle.FIELD -> drawField(c, it, i, r, shown, moving)
                 else -> drawChip(c, it, i, r, down, shown, moving)
             }
         }
         c.restore()
     }
 
-    private fun drawVeil(c: Canvas, it: BarItem, r: RectF, shown: String) {
+    /** Half the width of the best word's capsule. On a drawn scene it hugs the word, so it doesn't cut the characters beside it. */
+    private fun bestHalf(i: Int, r: RectF, shown: String): Float {
+        val all = r.width() / 2 - 3 * dp
+        if (theme.art == null || bgImage != null) return all
+        fontAt(i); return min(max(text.measureText(shown) / 2 + 15 * dp, 32 * dp), all)
+    }
+
+    private fun drawVeil(c: Canvas, it: BarItem, i: Int, r: RectF, shown: String) {
         val hw = when (it.style) {
             BarStyle.ICON -> 17 * dp
-            BarStyle.BEST -> r.width() / 2 - 3 * dp
-            BarStyle.WORD -> { if (shown.isEmpty()) return; fontAt(items.indexOf(it)); min(text.measureText(shown) / 2 + 9 * dp, r.width() / 2 - dp) }
+            BarStyle.BEST -> bestHalf(i, r, shown)
+            BarStyle.WORD -> { if (shown.isEmpty()) return; fontAt(i); min(text.measureText(shown) / 2 + 9 * dp, r.width() / 2 - dp) }
             else -> return // chips and fields have their own background
         }
         tmpRect.set(r.centerX() - hw, 6 * dp, r.centerX() + hw, r.bottom - 6 * dp)
@@ -291,18 +340,21 @@ class TopBar(context: Context) : View(context) {
 
     private fun drawIcon(c: Canvas, it: BarItem, r: RectF, down: Boolean) {
         val on = it.label == "on"
+        // Many icons on a narrow strip: each stays inside its own place.
         if (on || down) {
-            tmpRect.set(r.centerX() - 18 * dp * k, r.centerY() - 16 * dp * k, r.centerX() + 18 * dp * k, r.centerY() + 16 * dp * k)
+            val hw = min(18 * dp * k, r.width() / 2 - dp)
+            tmpRect.set(r.centerX() - hw, r.centerY() - 16 * dp * k, r.centerX() + hw, r.centerY() + 16 * dp * k)
             surface.fill(c, tmpRect, 11 * dp, if (on) KeyboardView.withAlpha(theme.accent, if (theme.light) 0x30 else 0x42) else colors.pressed)
         }
         val color = when (it.label) { "on" -> colors.accentInk; "off" -> KeyboardView.withAlpha(theme.fnLabel, 0x60); else -> theme.fnLabel }
-        Icons.draw(c, it.icon ?: "", r.centerX(), r.centerY(), 22 * dp * k, color)
+        Icons.draw(c, it.icon ?: "", r.centerX(), r.centerY(), min(22 * dp * k, r.width() * 0.74f), color)
     }
 
     /** Suggestions: the best word sits in a quiet capsule; between two plain words there is a short line. */
     private fun drawWord(c: Canvas, it: BarItem, i: Int, r: RectF, down: Boolean, shown: String, alpha: Float) {
         val best = it.style == BarStyle.BEST
-        tmpRect.set(r.left + 3 * dp, 6 * dp, r.right - 3 * dp, r.bottom - 6 * dp)
+        val hw = if (best) bestHalf(i, r, shown) else r.width() / 2 - 3 * dp
+        tmpRect.set(r.centerX() - hw, 6 * dp, r.centerX() + hw, r.bottom - 6 * dp)
         if (best) {
             surface.fill(c, tmpRect, 12 * dp, KeyboardView.withAlpha(theme.stripText, if (theme.light) 0x14 else 0x1C))
         }
@@ -317,22 +369,26 @@ class TopBar(context: Context) : View(context) {
         }
     }
 
-    private fun drawField(c: Canvas, it: BarItem, r: RectF, shown: String, moving: Boolean) {
+    /** See-through keys: the scene must not swim behind what is written in a field or a chip. */
+    private fun behind(c: Canvas, r: RectF) { if (theme.art != null && theme.key ushr 24 < 0xE6) surface.fill(c, r, r.height() / 2, KeyboardView.withAlpha(theme.bgTop, 0xE0)) }
+
+    private fun drawField(c: Canvas, it: BarItem, i: Int, r: RectF, shown: String, moving: Boolean) {
         val warn = it.label.startsWith(WARN); val empty = it.label.isEmpty()
         val rr = tmpRect.apply { set(r.left + 4 * dp, 6 * dp, r.right - 4 * dp, r.bottom - 6 * dp) }
-        surface.fill(c, rr, rr.height() / 2, theme.key)
+        behind(c, rr); surface.fill(c, rr, rr.height() / 2, theme.key)
         surface.stroke(c, rr, rr.height() / 2, if (warn) colors.warn else colors.accentInk, 1.5f * dp)
         val cy = rr.centerY()
         Icons.draw(c, if (warn) "warn" else it.icon ?: "search", rr.right - 18 * dp, cy, 17 * dp, if (warn) colors.warn else colors.accentInk)
-        font(it)
+        if (empty) fontAt(i) else font(it)
         text.color = if (warn) colors.warn else if (empty) colors.soft else theme.label
         // Hebrew starts at the right next to the icon; Latin text starts at the left. The cursor follows the last letter.
         val rtl = empty || warn || shown.any { ch -> ch in '\u0590'..'\u05FF' }
         val dots = if (it.busy) 26 * dp else 0f
         val x0 = if (rtl) rr.right - (if (empty) 38 else 33) * dp else rr.left + 14 * dp + dots
         text.textAlign = if (rtl) Paint.Align.RIGHT else Paint.Align.LEFT
-        val by = Draw.base(cy, text)
-        c.drawText(shown, x0, by, text)
+        val by = Draw.base(cy, text); val cut = if (empty) shown.indexOf('\n') else -1
+        if (cut < 0) c.drawText(shown, x0, by, text)
+        else { val half = text.textSize * 0.56f; c.drawText(shown, 0, cut, x0, by - half, text); c.drawText(shown, cut + 1, shown.length, x0, by + half, text) }
         if (!warn) {
             val tw = if (empty) 0f else text.measureText(shown) + 2.5f * dp
             val x = if (rtl) x0 - tw + (if (empty) 3 * dp else 0f) else x0 + tw
@@ -357,13 +413,14 @@ class TopBar(context: Context) : View(context) {
         when (it.style) {
             BarStyle.CHIP_ACCENT -> surface.accent(c, rr, rad, colors)
             BarStyle.CHIP_DANGER -> surface.fill(c, rr, rad, colors.danger)
-            else -> surface.card(c, rr, rad, theme)
+            else -> { behind(c, rr); surface.card(c, rr, rad, theme) }
         }
         if (it.font != null) surface.stroke(c, rr, rad, KeyboardView.withAlpha(colors.accentInk, 0x80), dp) // a live preview, not a button
         if (down) surface.fill(c, rr, rad, colors.pressed)
         fontAt(i); text.color = fg
         val iw = if (it.icon != null) 22 * dp else 0f
-        val total = text.measureText(shown) + iw
+        val cut = shown.indexOf('\n')
+        val total = (if (cut < 0) text.measureText(shown) else max(text.measureText(shown, 0, cut), text.measureText(shown, cut + 1, shown.length))) + iw
         val right = rr.centerX() + total / 2
         if (it.icon != null) {
             // Listening: the sign breathes, so it is clear the microphone is open.
@@ -372,7 +429,9 @@ class TopBar(context: Context) : View(context) {
             if (live) postInvalidateOnAnimation()
             Icons.draw(c, it.icon, right - 8 * dp, rr.centerY(), 17 * dp * k, fg)
         }
-        c.drawText(shown, right - iw - (total - iw) / 2, Draw.base(rr.centerY(), text), text)
+        val cx = right - iw - (total - iw) / 2; val by = Draw.base(rr.centerY(), text)
+        if (cut < 0) c.drawText(shown, cx, by, text)
+        else { val half = text.textSize * 0.58f; c.drawText(shown, 0, cut, cx, by - half, text); c.drawText(shown, cut + 1, shown.length, cx, by + half, text) }
     }
 
     @SuppressLint("ClickableViewAccessibility")

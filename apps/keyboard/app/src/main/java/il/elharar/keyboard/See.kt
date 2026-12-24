@@ -52,7 +52,7 @@ class SeeFeature(host: KeyboardHost) : AnswerFeature(host) {
     private var big = false
 
     override val onText = true
-    override fun tiles(): List<PanelEl.Btn> = if (!host.ai.isReady()) emptyList() else listOf(PanelEl.Btn("קרא מצילום מסך", "image", look = PanelEl.Look.TILE, ai = true) { start() })
+    override fun tiles(): List<PanelEl.Btn> = if (!host.ai.isReady()) emptyList() else listOf(PanelEl.Btn("קרא מצילום מסך", "scan", look = PanelEl.Look.TILE, ai = true) { start() })
 
     fun start() {
         if (!unseen()) { state = State.Home; choose(null) }
@@ -78,16 +78,16 @@ class SeeFeature(host: KeyboardHost) : AnswerFeature(host) {
     }
 
     private fun list(l: ArrayList<PanelEl>) {
-        l += PanelEl.Title("קרא מצילום מסך", "image", btn = last?.let { d -> PanelEl.Btn("התשובה האחרונה", "undo", look = PanelEl.Look.LINK) { state = d; host.open(this) } })
+        l += PanelEl.Title("קרא מצילום מסך", "scan", btn = last?.let { d -> PanelEl.Btn("התשובה האחרונה", "undo", look = PanelEl.Look.LINK) { state = d; host.open(this) } })
         val pics = host.pictures(); val can = host.shotsAllowed()
         if (pics.isNotEmpty()) {
             l += PanelEl.Body("המקלדת לא רואה מה כתבו לך. בוחרים תמונה, והיא תישלח רק אחרי שתבחר מה לעשות איתה.", tone = PanelEl.Tone.NOTE)
             for (p in pics) l += PanelEl.Thumb(host.thumb(p), if (p.takenMs == 0L) "תמונה שהעתקת" else "צילום מסך", if (p.takenMs == 0L) "הועתקה" else Screenshots.ago(p.takenMs)) { choose(p); host.open(this) }
             if (!can) l += PanelEl.Body("כדי לראות כאן גם צילומי מסך צריך לאשר למקלדת גישה לתמונות.", tone = PanelEl.Tone.NOTE)
         } else l += when {
-            host.prefs.incognito -> PanelEl.Empty("מצב פרטי דולק", "במצב פרטי צילומי מסך לא מוצגים. תמונה שמעתיקים כן תופיע כאן.")
-            can -> PanelEl.Empty("אין צילומי מסך מהימים האחרונים", "מצלמים את השיחה: כפתור ההפעלה יחד עם הנמכת הקול. אחר כך חוזרים לכאן.")
-            else -> PanelEl.Empty("מצלמים מסך, ומקבלים תשובות", "המקלדת לא רואה מה כתבו לך. עם גישה לתמונות יופיעו כאן צילומי המסך האחרונים. שום תמונה לא נשלחת בלי לחיצה שלך.")
+            host.prefs.incognito -> PanelEl.Empty("מצב פרטי דולק", "במצב פרטי צילומי מסך לא מוצגים. תמונה שמעתיקים כן תופיע כאן.", "private")
+            can -> PanelEl.Empty("אין צילומי מסך מהימים האחרונים", "מצלמים את השיחה: כפתור ההפעלה יחד עם הנמכת הקול. אחר כך חוזרים לכאן.", "scan")
+            else -> PanelEl.Empty("מצלמים מסך, ומקבלים תשובות", "המקלדת לא רואה מה כתבו לך. עם גישה לתמונות יופיעו כאן צילומי המסך האחרונים. שום תמונה לא נשלחת בלי לחיצה שלך.", "scan")
         }
         if (!can && !host.prefs.incognito) l += PanelEl.Btn("אשר גישה לתמונות", "image", BarStyle.CHIP_ACCENT, footer = true) { host.openSettings("clip") }
         l += PanelEl.Btn("סגור", "close", footer = true) { host.keys() }
@@ -97,7 +97,7 @@ class SeeFeature(host: KeyboardHost) : AnswerFeature(host) {
         val p = seen
         if (p == null && !failed) load(s)
         if (failed) {
-            l += PanelEl.Empty("לא הצלחתי לפתוח את התמונה", "אולי היא נמחקה בינתיים. אפשר לבחור תמונה אחרת.")
+            l += PanelEl.Empty("לא הצלחתי לפתוח את התמונה", "אולי היא נמחקה בינתיים. אפשר לבחור תמונה אחרת.", "image")
             l += PanelEl.Btn("תמונה אחרת", "image", BarStyle.CHIP_ACCENT, footer = true) { choose(null); host.open(this) }
             return
         }

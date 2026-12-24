@@ -849,13 +849,15 @@ class BackupScreen(a: SettingsActivity) : Screen(a, Cat.BACKUP) {
     override fun build() {
         body.addView(FrameLayout(ui.ctx).apply { addView(CapIcon(ui, Cat.BACKUP.icon, Cat.BACKUP.color, ui.dp(76)), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)) }, top(20))
         section(SettingsIndex.title("backup"), null, "backup") {
-            action("המילים שנלמדו, הקיצורים והכפתורים שלך, כטקסט אחד. שומרים ב-Drive או בהודעה לעצמך.", ui.button("גיבוי ושיתוף", Ui.Kind.PRIMARY, "out") {
+            action("הכול בקובץ אחד: המילים שנלמדו, הקיצורים, הכפתורים שלך, העיצובים שהמצאת והאפליקציות הקטנות. בוחרים איפה לשמור, למשל ב-Drive. לא נכנסים: מה שרשמת בתוך האפליקציות, ותמונות מ\"היצירות שלי\".", ui.button("שמירה לקובץ", Ui.Kind.PRIMARY, "box") { a.saveBackup() })
+            action("או כטקסט, בלי האפליקציות. שולחים בהודעה לעצמך.", ui.button("גיבוי ושיתוף", icon = "out") {
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Backup.export(a, prefs))
                     .putExtra(Intent.EXTRA_SUBJECT, "גיבוי מקלדת שלי"), "איפה לשמור את הגיבוי?"))
             })
         }
         section(SettingsIndex.title("restore"), null, "restore") {
-            action("מעתיקים את כל טקסט הגיבוי, חוזרים לכאן ולוחצים. מה שיש עכשיו לא נמחק.", ui.button("שחזור מההעתקה", icon = "box") {
+            action("בוחרים את קובץ הגיבוי. מה שיש עכשיו לא נמחק.", ui.button("שחזור מקובץ", Ui.Kind.PRIMARY, "box") { a.openBackup() })
+            action("אם הגיבוי הוא טקסט: מעתיקים את כולו, חוזרים לכאן ולוחצים.", ui.button("שחזור מההעתקה", icon = "box") {
                 val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 val t = try { cm.primaryClip?.getItemAt(0)?.coerceToText(a)?.toString() } catch (_: Exception) { null }
                 val r = if (t == null) null else Backup.import(a, prefs, t)

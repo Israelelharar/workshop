@@ -97,7 +97,7 @@ internal class ThemeMakerPanel(host: KeyboardHost) : Feature(host) {
     private var waiting = false
     private var choosing = false
 
-    override fun tiles() = if (host.ai.isReady()) listOf(PanelEl.Btn("עיצוב לפי תיאור", "palette", look = PanelEl.Look.TILE, ai = true) { show() }) else emptyList()
+    override fun tiles() = if (host.ai.isReady()) listOf(PanelEl.Btn("עיצוב לפי תיאור", "design", look = PanelEl.Look.TILE, ai = true) { show() }) else emptyList()
     fun show() { choosing = false; host.open(this) }
     override fun trim() { if (maker.state is ThemeMaker.State.Idle) maker.close() }
 
@@ -109,18 +109,18 @@ internal class ThemeMakerPanel(host: KeyboardHost) : Feature(host) {
         fun foot(label: String, icon: String, main: Boolean = false, act: () -> Unit) { l += PanelEl.Btn(label, icon, if (main) BarStyle.CHIP_ACCENT else BarStyle.CHIP, footer = true, action = act) }
         val s = maker.state
         if (!host.ai.isReady()) {
-            l += PanelEl.Title("עיצוב לפי תיאור", "palette")
+            l += PanelEl.Title("עיצוב לפי תיאור", "design")
             l += PanelEl.Body("כותבים מה רוצים, למשל \"חללית של פינגווינים\", ומקבלים מקלדת כזאת: רקע מצויר, מקשים וצבעים. בשביל זה צריך להפעיל את הבינה המלאכותית בהגדרות.", boxed = true)
             foot("פתח הגדרות", "settings", true) { host.openSettings("ai") }; foot("סגור", "close") { host.keys() }
             return l
         }
         when (s) {
             is ThemeMaker.State.Idle -> {
-                l += PanelEl.Title("עיצוב לפי תיאור", "palette")
+                l += PanelEl.Title("עיצוב לפי תיאור", "design")
                 l += PanelEl.Body("כותבים מה רוצים, ומקבלים מקלדת כזאת: רקע מצויר, מקשים וצבעים. אפשר גם לבחור רעיון:")
                 for (e in ThemeMaker.EXAMPLES) l += PanelEl.Btn(e) { maker.make(e) }
                 l += PanelEl.Body(ThemeMaker.NOTE.format(host.ai.providerName()), tone = PanelEl.Tone.NOTE)
-                foot("לתאר עיצוב", "fix", true) { describe() }; foot("סגור", "close") { host.keys() }
+                foot("כתוב איזה עיצוב", "keyboard", true) { describe() }; foot("סגור", "close") { host.keys() }
             }
             is ThemeMaker.State.Busy -> {
                 l += PanelEl.Title(maker.wish, "palette"); l += PanelEl.Loading(ThemeMaker.busy(s.chars))
@@ -128,8 +128,8 @@ internal class ThemeMakerPanel(host: KeyboardHost) : Feature(host) {
                 foot("ביטול", "close") { maker.cancel() }
             }
             is ThemeMaker.State.Failed -> {
-                l += PanelEl.Title("עיצוב לפי תיאור", "palette"); l += PanelEl.Body(s.message, boxed = true, tone = PanelEl.Tone.WARN)
-                foot("נסה שוב", "retry", true) { maker.again() }; foot("לתאר אחרת", "fix") { describe(maker.wish) }; foot("סגור", "close") { maker.close(); host.keys() }
+                l += PanelEl.Title("עיצוב לפי תיאור", "design"); l += PanelEl.Body(s.message, boxed = true, tone = PanelEl.Tone.WARN)
+                foot("נסה שוב", "retry", true) { maker.again() }; foot("לתאר אחרת", "keyboard") { describe(maker.wish) }; foot("סגור", "close") { maker.close(); host.keys() }
             }
             is ThemeMaker.State.Ready -> if (choosing) {
                 l += PanelEl.Title("יש כבר ${AiThemes.MAX} עיצובים שמורים", "palette")

@@ -83,7 +83,7 @@
             android:process=":apps"
             android:label="אפליקציה קטנה"
             android:documentLaunchMode="intoExisting"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
             android:hardwareAccelerated="true"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <provider

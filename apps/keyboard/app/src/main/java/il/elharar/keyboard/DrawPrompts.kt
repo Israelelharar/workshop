@@ -3,7 +3,7 @@ package il.elharar.keyboard
 /** What is being made. [w] x [h] = the canvas the model paints on. */
 enum class DrawKind(val id: String, val label: String, val ready: String, val icon: String, val w: Int, val h: Int) {
     STICKER("sticker", "מדבקה", "המדבקה מוכנה", "sticker", 512, 512),
-    MOVING("moving", "מדבקה זזה", "המדבקה מוכנה", "sticker", 512, 512),
+    MOVING("moving", "מדבקה זזה", "המדבקה מוכנה", "moving", 512, 512),
     PICTURE("picture", "תמונה", "התמונה מוכנה", "image", 512, 512),
     CARD("card", "ברכה", "הברכה מוכנה", "gift", 480, 600),
     /** A photo that was edited here ([EditActivity]): a picture file, without a drawing behind it. */
@@ -56,7 +56,7 @@ STYLE. ${style.how}
 
 ${what(kind)}
 
-HEBREW TEXT: ${if (kind == DrawKind.CARD) "write the given words exactly, letter by letter, changing and adding nothing." else "write words only if the user asks for them, or for one short sound or cry that makes the drawing funnier; at most 2 or 3 words."} Write Hebrew in its normal logical order (never reversed), one <text> per line, 1 to 3 words a line, text-anchor="middle" with x at the middle of its place, no rotation above 8 degrees, font-weight 800, large (font-size at least ${if (kind == DrawKind.CARD) 56 else 44}; a letter is about 0.55 of the font-size wide, so check that the line fits with a margin of 30), a color that stands out clearly or an outline drawn with stroke. Never cover a face with text. No emoji characters.
+HEBREW TEXT: ${if (kind == DrawKind.CARD) "write the given words exactly, letter by letter, changing and adding nothing." else "write words only if the user asks for them, or for one short sound or cry that makes the drawing funnier; at most 2 or 3 words."} Write Hebrew in its normal logical order (never reversed), one <text> per line, 1 to 3 words a line, text-anchor="middle" with x at the middle of its place, no rotation above 8 degrees, font-weight 800, large (font-size at least ${if (kind == DrawKind.CARD) 56 else 44}; a letter is about 0.55 of the font-size wide, so check that the line fits with a margin of 30), a color that stands out clearly or an outline drawn with stroke. y is the line the letters stand on: they rise 0.6 of the font-size above it (ל 0.8) and ך ן ף ץ ק hang 0.2 below. Keep all of that, plus 25 units on every side, free of flames, figures and frames. Never cover a face with text. No emoji characters.
 
 SIZE: about 40 to 80 shapes, 2500 to 4500 tokens in all. Never repeat long paths: use <use>. Finish every tag and end with </svg>.
 

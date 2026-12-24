@@ -105,14 +105,19 @@ internal object AiThemes {
     @Synchronized fun draft(d: AiDesign, id: String): KbTheme { Svg.parse(d.svg)?.let { drafts[id] = it }; return d.theme(id) }
 
     /** Saves [d] as a new theme and returns its id; null = there is no room, or it could not be written. */
-    fun save(context: Context, d: AiDesign): String? {
+    fun save(context: Context, d: AiDesign, wanted: String = ""): String? {
         if (full(context)) return null
-        val id = PREFIX + System.currentTimeMillis().toString(36)
+        var at = System.currentTimeMillis(); while (all(context).any { it.id == PREFIX + at.toString(36) }) at++ // several come at once from a backup
+        // One that comes back from a backup keeps its id: a deleted theme is the same theme again.
+        val id = if (Regex("ai_[a-z0-9]{1,12}").matches(wanted) && all(context).none { it.id == wanted }) wanted else PREFIX + at.toString(36)
         return try {
             val f = File(dir!!.apply { mkdirs() }, "$id.svg"); f.writeText(d.svg)
             store(context, listOf(id to d.spec) + entries(Prefs(context).aiThemes)); id
         } catch (_: Exception) { null }
     }
+
+    /** For the backup: the description and the picture of each, the oldest first. */
+    fun designs(context: Context): List<Pair<String, AiDesign>> { all(context); return entries(Prefs(context).aiThemes).reversed().mapNotNull { (id, o) -> try { id to AiDesign(o, File(dir!!, "$id.svg").readText()) } catch (_: Exception) { null } } }
 
     fun rename(context: Context, id: String, name: String) {
         val n = AiDesign.cleanName(name); if (n.isEmpty()) return

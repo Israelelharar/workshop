@@ -421,6 +421,35 @@ object Icons {
                 path.moveTo(7.6f, 13f); path.quadTo(8.7f, 15.2f, 10.6f, 15.6f); c.drawPath(path, p)
                 p.style = Paint.Style.FILL; c.drawCircle(8.4f, 8.8f, 1.3f, p); c.drawCircle(14.6f, 8.8f, 1.3f, p)
             }
+            "scan" -> { // text inside the corners of a screen
+                for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) { path.moveTo(12f + sx * 4.6f, 12f + sy * 8.6f); path.lineTo(12f + sx * 6.4f, 12f + sy * 8.6f); path.quadTo(12f + sx * 8.6f, 12f + sy * 8.6f, 12f + sx * 8.6f, 12f + sy * 6.4f); path.lineTo(12f + sx * 8.6f, 12f + sy * 4.6f) }
+                c.drawPath(path, p); c.drawLine(7.8f, 9f, 16.2f, 9f, p); c.drawLine(7.8f, 12.2f, 16.2f, 12.2f, p); c.drawLine(11.6f, 15.4f, 16.2f, 15.4f, p)
+            }
+            "camera" -> {
+                path.moveTo(5.5f, 7.5f); path.lineTo(7.8f, 7.5f); path.lineTo(9.3f, 4.8f); path.lineTo(14.7f, 4.8f); path.lineTo(16.2f, 7.5f); path.lineTo(18.5f, 7.5f); path.quadTo(21f, 7.5f, 21f, 10f); path.lineTo(21f, 16.8f)
+                path.quadTo(21f, 19.3f, 18.5f, 19.3f); path.lineTo(5.5f, 19.3f); path.quadTo(3f, 19.3f, 3f, 16.8f); path.lineTo(3f, 10f); path.quadTo(3f, 7.5f, 5.5f, 7.5f); path.close(); c.drawPath(path, p); c.drawCircle(12f, 13.2f, 3.6f, p)
+            }
+            "moving" -> { // a smile that jumps from side to side
+                c.drawCircle(12f, 11.4f, 6.3f, p); path.moveTo(9.4f, 13f); path.quadTo(12f, 15.4f, 14.6f, 13f)
+                path.moveTo(3.6f, 7f); path.quadTo(1.8f, 11.4f, 3.6f, 15.8f); path.moveTo(20.4f, 7f); path.quadTo(22.2f, 11.4f, 20.4f, 15.8f); path.moveTo(8f, 21f); path.lineTo(16f, 21f); c.drawPath(path, p)
+                p.style = Paint.Style.FILL; c.drawCircle(9.9f, 10f, 1.1f, p); c.drawCircle(14.1f, 10f, 1.1f, p)
+            }
+            "album" -> { // a pile of pictures
+                c.drawRoundRect(3.5f, 9f, 20.5f, 20.5f, 2.4f, 2.4f, p); c.drawLine(5.8f, 6f, 18.2f, 6f, p); c.drawLine(8.2f, 3.2f, 15.8f, 3.2f, p)
+                path.moveTo(4.5f, 18.4f); path.lineTo(9.5f, 14f); path.lineTo(12.8f, 17f); path.lineTo(15.4f, 14.8f); path.lineTo(19.6f, 18.4f); c.drawPath(path, p)
+            }
+            "letters" -> { // an alef with a flourish
+                path.moveTo(5.5f, 5.5f); path.lineTo(18.5f, 19.5f); path.moveTo(17.8f, 4.5f); path.cubicTo(18.6f, 9f, 16.8f, 11.2f, 13.6f, 14f); path.moveTo(9f, 9.6f); path.cubicTo(5.6f, 12f, 5.2f, 15.5f, 6.2f, 19.5f); c.drawPath(path, p)
+                path.reset(); star(20.4f, 12.4f, 2.6f); star(12.4f, 4.2f, 2.2f); p.style = Paint.Style.FILL; c.drawPath(path, p)
+            }
+            "create" -> { // a pencil that leaves sparks
+                path.moveTo(4f, 20f); path.lineTo(5f, 15.4f); path.lineTo(15.4f, 5f); path.quadTo(17.2f, 3.4f, 18.9f, 5.1f); path.quadTo(20.6f, 6.8f, 19f, 8.6f); path.lineTo(8.6f, 19f); path.close(); path.moveTo(13.4f, 7f); path.lineTo(17f, 10.6f); c.drawPath(path, p)
+                path.reset(); star(6.4f, 6.4f, 3.4f); star(18.6f, 17.6f, 3f); p.style = Paint.Style.FILL; c.drawPath(path, p)
+            }
+            "design" -> { // a keyboard with a spark
+                path.moveTo(12.5f, 7f); path.lineTo(5f, 7f); path.quadTo(2.5f, 7f, 2.5f, 9.5f); path.lineTo(2.5f, 17.5f); path.quadTo(2.5f, 20f, 5f, 20f); path.lineTo(19f, 20f); path.quadTo(21.5f, 20f, 21.5f, 17.5f); path.lineTo(21.5f, 13f); c.drawPath(path, p); c.drawLine(8f, 16.8f, 16f, 16.8f, p)
+                path.reset(); star(18f, 6.4f, 4.4f); p.style = Paint.Style.FILL; c.drawPath(path, p); for (i in 0..3) c.drawCircle(6.4f + i * 3.4f, 11.8f, 1.1f, p)
+            }
             "tune" -> { // three sliders
                 for ((y, x) in listOf(6f to 15.5f, 12f to 8.5f, 18f to 13f)) { c.drawLine(3.5f, y, x - 2.4f, y, p); c.drawLine(x + 2.4f, y, 20.5f, y, p); c.drawCircle(x, y, 2.4f, p) }
             }

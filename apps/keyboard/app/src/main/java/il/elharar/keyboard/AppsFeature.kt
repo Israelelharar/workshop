@@ -43,8 +43,8 @@ class AppsFeature(host: KeyboardHost) : Feature(host) {
         if (l == null) out += PanelEl.Body("רגע…", tone = PanelEl.Tone.NOTE)
         else for ((app, pic) in l) out += PanelEl.Thumb(pic, "פתיחת האפליקציה", app.name) { start(RunActivity.intent(host.context, app.id)) }
         out += PanelEl.Body("כותבים מה רוצים, והבינה המלאכותית בונה אפליקציה קטנה שעובדת גם בלי אינטרנט.", tone = PanelEl.Tone.NOTE)
-        out += PanelEl.Btn("בנה חדשה", "wand", BarStyle.CHIP_ACCENT, footer = true) { start(AppsActivity.intent(host.context)) }
-        out += PanelEl.Btn("חזרה למקלדת", "keyboard", footer = true) { host.keys() }
+        out += PanelEl.Btn("בנה חדשה", "create", BarStyle.CHIP_ACCENT, footer = true) { start(AppsActivity.intent(host.context)) }
+        out += PanelEl.Btn("סגור", "close", footer = true) { host.keys() }
         return out
     }
 

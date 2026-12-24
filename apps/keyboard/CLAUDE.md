@@ -3,7 +3,7 @@
 A personal Android keyboard. Read this before working on it, and keep the decisions log.
 
 ## Basics
-- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.0.0 (versionCode 34)
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.1.0 (versionCode 35)
 - **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
 - **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
 
@@ -20,7 +20,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 ## Build and test
 Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
-./gradlew testDebugUnitTest       # 624 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
+./gradlew testDebugUnitTest       # 692 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
 ```
 In the cloud: workflow `keyboard-apk` (tests and APK).
@@ -43,6 +43,7 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 | Small apps and the walls around them | `AppsActivity.kt`, `RunActivity.kt`, `SafeWeb.kt`; `scripts/apps/walls.js` tries to break out |
 | Worlds: scenes, key materials, theme from a description | `ThemeWorlds.kt`, `KeyMaterials.kt`, `ThemeMaker.kt` |
 | Press effects, sounds, companion | `KeyFx.kt`, `KeySound.kt`, `Buddy.kt` |
+| Nothing gets lost: photo draft, unsent wish, backup file, same field | `EditDraft.kt`, `Unsent.kt`, `AppBackup.kt`, `Place.kt` |
 | Settings | `Settings*.kt`, `LookScreen.kt`, `HelpData.kt` |
 | How the word lists were made | `scripts/dict` |
 
@@ -60,3 +61,6 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 - 2026-12-24 (5.0.0): all worlds, characters and sounds are original and made in code. No names or looks of games, films or brands, also not in comments.
 - 2026-12-24 (5.0.0): small apps run in their own process without network, files or a way into the keyboard. Don't loosen `SafeWeb` without running `scripts/apps/walls.js`.
 - 2026-12-24 (5.0.0): pictures like photographs come from Google with a separate key. Off until turned on, because each one costs the user money; the price is shown.
+- 2026-12-24 (5.1.0): the backup is a file with the small apps and invented themes. Restoring only adds. What was typed inside the small apps and the saved pictures are not in it, and the screen says so.
+- 2026-12-24 (5.1.0): the keys keep their pictures while a panel is open, and everything of other themes is released when the keyboard hides. `LightTouchTest` counts paints and pictures, so a slower reopening fails a test.
+- 2026-12-24 (5.1.0): prompts for drawings and small apps were tried on a Haiku model before the release. After changing `DrawPrompts` or `AppPrompt`, look at real answers again, not only at the tests.

@@ -18,6 +18,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -48,7 +49,17 @@ class EditActivity : Activity(), EditView.Host {
         var stickers: List<Pair<String, Bitmap>>? = null
         var note = ""
         var from: Uri? = null
+        var draft: EditDraft? = null
+        /** A step was made in private mode: nothing of this work is written down. */
+        var secret = false
+        /** The question about the work of last time is open. */
+        var offer = false
+        var typing: Typing? = null
+        /** Texts that were not used: a sheet closed by a tap beside it, a request that failed. */
+        var words = ""; var wish = ""
     }
+    /** What is being written in a sheet: on the photo ([ai] false; [item] = what is changed), or a wish for the AI. */
+    private class Typing(val ai: Boolean, val item: Long?, var text: String)
     private lateinit var ses: Session
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
@@ -58,7 +69,10 @@ class EditActivity : Activity(), EditView.Host {
     private lateinit var tabs: LinearLayout
     private lateinit var header: LinearLayout
     private var undoView: View? = null
+    private var doneView: View? = null
     private var busyView: View? = null
+    private var sheet: Sheet? = null
+    private var strip: HorizontalScrollView? = null
     private val main = Handler(Looper.getMainLooper())
     internal var ai: AiClient? = null
 
@@ -73,19 +87,69 @@ class EditActivity : Activity(), EditView.Host {
         @Suppress("DEPRECATION") val kept = lastNonConfigurationInstance as? Session
         ses = kept ?: Session(); ses.owner = this
         build()
-        if (kept == null) {
-            // After the phone closed the app in the background only the picture itself can be opened again.
-            if (b?.getBoolean(CHANGED) == true) toast("הטלפון סגר את העריכה באמצע, והשינויים לא נשמרו")
-            val u = if (b == null) given(intent) else b.getString(FROM)?.let { Uri.parse(it) }
-            if (u != null) load(u) else if (b == null) pick()
+        if (kept != null) { if (!ses.offer) typeOn() else if (ses.busy == null) offer(); return }
+        b?.getString(TEXT)?.let { ses.typing = Typing(b.getBoolean(AI), b.getLong(ITEM).takeIf { it > 0 }, it) }
+        val left = EditDraft.waiting(this)
+        when {
+            // The phone closed the app in the background, and the user came back to it: straight to where he was.
+            left != null && left == b?.getString(DRAFT) -> later("פותח את העריכה…", { EditDraft.read(this) }) { k -> if (k == null) { toast(LOST); ses.typing = null; open(b) } else { goOn(k); typeOn() } }
+            left != null -> offer()
+            b?.getBoolean(CHANGED) == true -> { toast(LOST); open(b) }
+            else -> open(b)
         }
     }
+    private fun open(b: Bundle?) { val u = if (b == null) given(intent) else b.getString(FROM)?.let { Uri.parse(it) }; if (u != null) load(u) else if (b == null) pick() }
+
+    // ---------------- the draft ----------------
+
+    /** Work that was left in the middle. Nothing is deleted before the user says so. */
+    private fun offer() {
+        ses.offer = true
+        later("רגע…", { EditDraft.read(this)?.let { it to it.photo.render(it.steps.last(), 640) } }) { r ->
+            if (r == null) { ses.offer = false; open(null); return@later }
+            val given = given(intent) != null
+            Sheet(ui, "יש תמונה שלא סיימת לערוך", "אפשר להמשיך בדיוק מאיפה שעצרת. אם פותחים תמונה אחרת, העריכה הזאת תימחק.").add(PictureCell(ui, r.second, "התמונה שבאמצע עריכה", 170, whole = true))
+                .button(if (given) "לתמונה החדשה" else "תמונה אחרת", Ui.Kind.DANGER) { ses.offer = false; r.first.draft.drop(); open(null); true }
+                .button("להמשיך", Ui.Kind.PRIMARY) { ses.offer = false; goOn(r.first); true }
+                .apply { sheet = this; setOnCancelListener { finishAndRemoveTask() } }.show()
+        }
+    }
+    private fun goOn(k: EditDraft.Kept) {
+        ses.from = null; ses.note = ""; ses.draft = k.draft; ses.photo = k.photo; ses.steps.clear(); ses.steps += k.steps; ses.now = k.steps.last()
+        ses.tool = Tool.values().firstOrNull { it.name == k.tool } ?: Tool.FILTER; refresh()
+    }
+    /** After every step: the phone doesn't say before it closes an app. */
+    private fun keep() {
+        val ph = ses.photo ?: return
+        if (prefs.incognito) ses.secret = true
+        if (ses.secret) return
+        if (ses.steps.size < 2) ses.draft?.empty() else (ses.draft ?: EditDraft(this).also { ses.draft = it }).save(ph, ses.from, ses.steps, ses.tool.name)
+    }
+    private fun dropDraft() { ses.draft?.drop(); ses.draft = null }
+    /** The work is finished, or the user gave it up. */
+    private fun close() { dropDraft(); finishAndRemoveTask() }
+
+    // ---------------- sheets with a text ----------------
+
+    /** What is written in [e] outlives turning the phone. A tap beside the sheet closes it, but the text waits for the next time. */
+    private fun Sheet.typed(e: EditText, ai: Boolean, item: Long?) = apply {
+        val t = Typing(ai, item, e.text.toString()); ses.typing = t; sheet = this
+        e.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { t.text = s.toString() }
+        })
+        setOnCancelListener { if (ai) ses.wish = t.text else if (item == null) ses.words = t.text }
+        setOnDismissListener { if (ses.typing === t) ses.typing = null; if (sheet === this) sheet = null }
+    }
+    private fun typeOn() { val t = ses.typing ?: return; if (ses.now == null || sheet?.isShowing == true) return; if (t.ai) askAi(t.text) else askWords(t.item?.let { ses.now?.item(it) }, t.text) }
     /** Only a plain name of a file of ours. */
     private fun given(i: Intent) = i.getStringExtra(FILE)?.takeIf { Regex("[A-Za-z0-9_.-]+").matches(it) }?.let { File(File(cacheDir, "images"), it) }?.takeIf { it.isFile }?.let { Uri.fromFile(it) }
 
     /** Another picture was chosen in the keyboard while this one is still open. */
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        if (ses.offer) { intent = i; return } // the question about the unfinished picture is still open
         if (ses.busy != null) { toast("עוד רגע, הפעולה הקודמת עוד לא הסתיימה"); return }
         val open = { val u = given(i); if (u != null) load(u) else pick() }
         if (ses.steps.size < 2) { open(); return }
@@ -94,13 +158,15 @@ class EditActivity : Activity(), EditView.Host {
     /** The AI may have been turned on in the settings meanwhile. */
     override fun onResume() { super.onResume(); if (ses.tool == Tool.AI) refresh() }
     @Deprecated("plain Activity API") override fun onRetainNonConfigurationInstance(): Any = ses
-    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); (ses.from ?: given(intent))?.let { out.putString(FROM, it.toString()) }; out.putBoolean(CHANGED, ses.steps.size > 1) }
-    override fun onDestroy() { super.onDestroy(); if (ses.owner === this) ses.owner = null; if (isFinishing) ses.ask?.cancel() }
+    override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); (ses.from ?: given(intent))?.let { out.putString(FROM, it.toString()) }; out.putBoolean(CHANGED, ses.steps.size > 1)
+        if (!ses.secret) out.putString(DRAFT, ses.draft?.id)
+        val t = ses.typing; if (t != null && !prefs.incognito) { out.putString(TEXT, t.text.take(2000)); out.putBoolean(AI, t.ai); out.putLong(ITEM, t.item ?: 0) } }
+    override fun onDestroy() { super.onDestroy(); if (ses.owner === this) ses.owner = null; if (isFinishing) ses.ask?.cancel(); sheet?.let { it.setOnDismissListener(null); it.dismiss() } }
     @Deprecated("plain Activity API") override fun onBackPressed() = leave()
 
     private fun leave() {
         if (ses.steps.size < 2) { finishAndRemoveTask(); return }
-        Sheet(ui, "לצאת בלי לשמור?", "השינויים בתמונה יימחקו. התמונה המקורית נשארת כמו שהיא.").button("להמשיך לערוך", Ui.Kind.PRIMARY).button("לצאת", Ui.Kind.DANGER) { finishAndRemoveTask(); true }.show()
+        Sheet(ui, "לצאת בלי לשמור?", "השינויים בתמונה יימחקו. התמונה המקורית נשארת כמו שהיא.").button("להמשיך לערוך", Ui.Kind.PRIMARY).button("לצאת", Ui.Kind.DANGER) { close(); true }.show()
     }
 
     /** Slow work with a word on the screen; [then] runs on the activity that is there when it is done. */
@@ -124,19 +190,20 @@ class EditActivity : Activity(), EditView.Host {
 
     internal fun load(u: Uri) = later("פותח את התמונה…", { Photo.read(this, u)?.let { Photo(it) } }) { ph ->
         if (ph == null) { toast("לא הצלחתי לפתוח את התמונה"); refresh(); return@later }
-        ses.from = u; ses.note = ""; canvas.selected = null; canvas.ratio = null; ses.photo = ph; ses.steps.clear(); ses.steps += ph.start; ses.now = ph.start; refresh()
+        dropDraft(); ses.secret = false
+        ses.from = u; ses.note = ""; canvas.selected = null; canvas.ratio = null; ses.photo = ph; ses.steps.clear(); ses.steps += ph.start; ses.now = ph.start; refresh(); typeOn()
     }
 
     override fun change(s: PhotoState, done: Boolean) {
         ses.now = s
-        if (done) { ses.steps += s; if (ses.steps.size > 60) ses.steps.removeAt(1); undoState() }
+        if (done) { ses.steps += s; if (ses.steps.size > 60) ses.steps.removeAt(1); undoState(); keep() }
         canvas.invalidate()
     }
     private fun step(s: PhotoState) = change(s, true)
 
     private fun undo() {
         if (ses.steps.size < 2) return
-        ses.steps.removeAt(ses.steps.size - 1); ses.now = ses.steps.last(); ses.note = ""; canvas.selected = canvas.selected?.takeIf { ses.now?.item(it) != null }; refresh()
+        ses.steps.removeAt(ses.steps.size - 1); ses.now = ses.steps.last(); ses.note = ""; canvas.selected = canvas.selected?.takeIf { ses.now?.item(it) != null }; refresh(); keep()
     }
 
     // ---------------- layout ----------------
@@ -153,13 +220,13 @@ class EditActivity : Activity(), EditView.Host {
             addView(ui.iconButton("close", "סגירה") { leave() })
             addView(ui.text("עריכת תמונה", 18f, ui.text, ui.bold).apply { setPaddingRelative(ui.dp(4), 0, 0, 0); maxLines = 1; Ui.heading(this) }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(ui.iconButton("undo", "ביטול הצעד האחרון") { undo() }.also { undoView = it })
-            addView(ui.button("סיום", Ui.Kind.PRIMARY, "done") { finishPhoto() }.apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; setPaddingRelative(ui.dp(42), paddingTop, ui.dp(16), paddingBottom) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(6) })
+            addView(ui.button("סיום", Ui.Kind.PRIMARY, "done") { finishPhoto() }.apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; setPaddingRelative(ui.dp(42), paddingTop, ui.dp(16), paddingBottom); doneView = this }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(6) })
         }
         // All tools side by side if they fit.
-        val each = maxOf(ui.dp(50), ((if (land) 0.5f else 1f) * resources.displayMetrics.widthPixels - ui.dp(24)).toInt() / Tool.values().size)
+        val each = maxOf(ui.dp(42), ((if (land) 0.5f else 1f) * resources.displayMetrics.widthPixels - ui.dp(24)).toInt() / Tool.values().size)
         for (t in Tool.values()) tabs.addView(ToolTab(ui, t.label, t.icon) { if (ses.photo != null) { ses.tool = t; canvas.selected = null; refresh() } }.apply { tag = t }, LinearLayout.LayoutParams(each, ui.dp(60)))
-        val strip = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(tabs.apply { gravity = Gravity.CENTER; setPadding(ui.dp(4), 0, ui.dp(4), 0) }) }
-        val tools = ui.column().apply { background = ui.round(ui.card, 24f); addView(options, LinearLayout.LayoutParams(-1, if (land) 0 else ui.dp(156), if (land) 1f else 0f)); addView(strip, LinearLayout.LayoutParams(-1, -2)) }
+        strip = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(tabs.apply { gravity = Gravity.CENTER; setPadding(ui.dp(4), 0, ui.dp(4), 0) }) }
+        val tools = ui.column().apply { background = ui.round(ui.card, 24f); addView(options, LinearLayout.LayoutParams(-1, if (land) 0 else ui.dp(172), if (land) 1f else 0f)); addView(strip, LinearLayout.LayoutParams(-1, -2)) }
         val all = if (land) ui.row() else ui.column()
         if (land) {
             all.addView(canvas, LinearLayout.LayoutParams(0, -1, 1f))
@@ -169,7 +236,7 @@ class EditActivity : Activity(), EditView.Host {
             all.addView(tools, LinearLayout.LayoutParams(-1, -2).apply { setMargins(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(8)) })
         }
         root.addView(all, FrameLayout.LayoutParams(-1, -1)); edges(); refresh(); showBusy()
-        strip.post { strip.fullScroll(View.FOCUS_RIGHT) }
+        strip?.let { s -> s.post { s.fullScroll(View.FOCUS_RIGHT) } }
     }
 
     @Suppress("DEPRECATION")
@@ -193,6 +260,8 @@ class EditActivity : Activity(), EditView.Host {
         canvas.mode = when (ses.tool) { Tool.CROP -> EditView.Mode.CROP; Tool.HIDE -> EditView.Mode.HIDE; Tool.PEN -> EditView.Mode.PEN; else -> EditView.Mode.MOVE }
         undoState(); options.removeAllViews()
         val s = ses.now
+        // Without a photo there is one thing to do, and only that is shown.
+        doneView?.let { it.isEnabled = s != null; it.alpha = if (s != null) 1f else 0.4f }; strip?.visibility = if (s != null) View.VISIBLE else View.GONE
         val item = canvas.selected?.let { s?.item(it) }
         val v = when {
             s == null -> empty()
@@ -220,8 +289,9 @@ class EditActivity : Activity(), EditView.Host {
     // ---------------- the tools ----------------
 
     private fun lane(vararg v: View, gap: Int = 8): View = HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false; clipToPadding = false; setPadding(ui.dp(12), 0, ui.dp(12), 0)
-        addView(ui.row().apply { for ((i, x) in v.withIndex()) addView(x, (x.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(-2, -2)).apply { if (i > 0) marginStart = ui.dp(gap) }) })
+        // The margins belong to the row: a scroll to the end leaves the padding of the scroller out.
+        isHorizontalScrollBarEnabled = false; isFillViewport = true
+        addView(ui.row().apply { setPadding(ui.dp(12), 0, ui.dp(12), 0); for ((i, x) in v.withIndex()) addView(x, (x.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(-2, -2)).apply { if (i > 0) marginStart = ui.dp(gap) }) })
         post { fullScroll(View.FOCUS_RIGHT) }
     }
     private fun note(s: String) = ui.text(s, 13.5f, ui.sub).apply { setPaddingRelative(ui.dp(18), ui.dp(2), ui.dp(18), ui.dp(4)) }
@@ -266,14 +336,14 @@ class EditActivity : Activity(), EditView.Host {
 
     private fun words() = col(ui.button("הוספת טקסט", Ui.Kind.PRIMARY, "text") { askWords(null) }.apply { layoutParams = LinearLayout.LayoutParams(-1, -2) }, note("אצבע אחת מזיזה, שתי אצבעות מגדילות ומסובבות.")).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0) }
 
-    private fun askWords(old: PhotoItem?) {
+    private fun askWords(old: PhotoItem?, start: String? = null) {
         val was = old?.look as? PhotoLook.Words
-        val e = ui.edit("מה לכתוב?", was?.text ?: "", multi = true)
-        Sheet(ui, if (old == null) "טקסט על התמונה" else "שינוי הטקסט").add(e).button("ביטול").button("אישור", Ui.Kind.PRIMARY) {
+        val e = ui.edit("מה לכתוב?", start ?: was?.text ?: ses.words, multi = true).also { it.setSelection(it.text.length) }; if (old == null) ses.words = ""
+        Sheet(ui, if (old == null) "טקסט על התמונה" else "שינוי הטקסט").add(e).button("אישור", Ui.Kind.PRIMARY) {
             val t = e.text.toString().trim().take(200); if (t.isEmpty()) return@button false
             if (old == null) add(PhotoLook.Words(this, t, "", -1, 0), 0.6f) else ses.now?.item(old.id)?.let { step(ses.now!!.with(it.copy(look = PhotoLook.Words(this, t, was?.font ?: "", was?.color ?: -1, was?.style ?: 0)))); refresh() }
             true
-        }.show(); e.requestFocus()
+        }.button("ביטול").typed(e, false, old?.id).show(); e.requestFocus()
     }
 
     /** Puts something in the middle, [part] of the picture wide, and chooses it. */
@@ -326,16 +396,16 @@ class EditActivity : Activity(), EditView.Host {
         return col(note(told).apply { maxLines = 4 }, ui.button(if (ses.note.isNotEmpty()) "עוד בקשה…" else "מה לעשות בתמונה?", Ui.Kind.PRIMARY, "ai") { askAi() }).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0) }
     }
 
-    private fun askAi() {
-        val e = ui.edit("למשל: כובע יום הולדת וכיתוב מזל טוב", "", multi = true)
+    private fun askAi(start: String = ses.wish) {
+        val e = ui.edit("למשל: כובע יום הולדת וכיתוב מזל טוב", start, multi = true).also { it.setSelection(it.text.length) }
         val chips = ui.row().apply { for (i in WISHES) addView(ui.chip(i, false) { e.setText(i); e.setSelection(i.length) }.apply { background = ui.ripple(ui.round(ui.field, 18f), 18f) }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = ui.dp(8) }) }
         Sheet(ui, "מה לעשות בתמונה?").add(e).add(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips); post { fullScroll(View.FOCUS_RIGHT) } })
             .add(ui.text("עותק קטן של התמונה (עד 1024 נקודות) יישלח אל ${who()} יחד עם הבקשה. מה שטשטשת נשלח מטושטש, ומה שחתכת לא נשלח.", 14f, ui.warn).apply { background = ui.round(ui.warnSoft, 14f); setPaddingRelative(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)) })
-            .button("ביטול").button("שלח את התמונה", Ui.Kind.PRIMARY) { val t = e.text.toString().trim().take(500); if (t.isEmpty()) false else { sendAi(t); true } }.show()
+            .button("שלח את התמונה", Ui.Kind.PRIMARY) { val t = e.text.toString().trim().take(500); if (t.isEmpty()) false else { sendAi(t); true } }.button("ביטול").typed(e, true, null).show()
     }
 
     internal fun sendAi(wish: String) {
-        val ph = ses.photo ?: return; val s = ses.now ?: return; val se = ses
+        val ph = ses.photo ?: return; val s = ses.now ?: return; val se = ses; se.wish = wish // until there is a result
         later("מכין עותק קטן…", { ph.render(s, 1024, looks = false).let { b -> Triple(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray(), b.width, b.height) } }) { r ->
             if (r == null) { toast("לא הצלחתי להכין את התמונה"); return@later }
             val a = AiAsk(PhotoPlan.prompt(r.second, r.third), "The wish: $wish", images = listOf(r.first), depth = 1, maxTokens = 12_000, progress = { })
@@ -350,7 +420,7 @@ class EditActivity : Activity(), EditView.Host {
                     if (ses.ask !== a) return@later // "cancel" at the last moment
                     ses.ask = null
                     if (done == null) { toast("לא יצא משהו שאפשר להשתמש בו. כדאי לנסות שוב במילים אחרות"); return@later }
-                    ses.note = done.first.say.ifEmpty { "בוצע." } + " אפשר להזיז ולמחוק כל דבר, או לבטל הכול בחץ למעלה."; canvas.selected = null; step(done.second); refresh()
+                    ses.wish = ""; ses.note = done.first.say.ifEmpty { "בוצע." } + " אפשר להזיז ולמחוק כל דבר, או לבטל הכול בחץ למעלה."; canvas.selected = null; step(done.second); refresh()
                 }
             }
         }
@@ -371,13 +441,13 @@ class EditActivity : Activity(), EditView.Host {
             if (r == null) { toast("לא הצלחתי לשמור את התמונה"); return@later }
             val (f, b) = r; val saves = !prefs.incognito
             Sheet(ui, "התמונה מוכנה", if (saves) "\"למקלדת\": התמונה תחכה ראשונה ב\"היצירות שלי\", ואפשר לשלוח אותה משם בתוך השיחה." else "במצב פרטי התמונה לא נשמרת במקלדת, אבל אפשר לשלוח אותה.")
-                .add(PictureCell(ui, b, "התמונה המוכנה", 170, whole = true)).apply { if (saves) button("למקלדת") { toKeyboard(f, b); true } }.button("שלח", Ui.Kind.PRIMARY) { share(f); false }.show()
+                .add(PictureCell(ui, b, "התמונה המוכנה", 170, whole = true)).button("שלח", Ui.Kind.PRIMARY) { share(f); false }.apply { if (saves) button("למקלדת") { toKeyboard(f, b); true } }.show()
         }
     }
 
     internal fun toKeyboard(f: File, b: Bitmap) {
         val c = applicationContext
-        later("שומר…", { Works.add(c, DrawKind.PHOTO, "תמונה ערוכה", b, photo = f) }) { w -> if (w == null) toast("לא הצלחתי לשמור") else { toast("התמונה מחכה במקלדת: כלים › היצירות שלי"); finishAndRemoveTask() } }
+        later("שומר…", { Works.add(c, DrawKind.PHOTO, "תמונה ערוכה", b, photo = f) }) { w -> if (w == null) toast("לא הצלחתי לשמור") else { toast("התמונה מחכה במקלדת: כלים › היצירות שלי"); close() } }
     }
 
     private fun share(f: File) {
@@ -396,7 +466,9 @@ class EditActivity : Activity(), EditView.Host {
         /** Extra: the name of a picture in cacheDir/images. */
         const val FILE = "file"
         private const val PICK = 31
-        private const val FROM = "from"; private const val CHANGED = "changed"
+        private const val FROM = "from"; private const val CHANGED = "changed"; private const val DRAFT = "draft"
+        private const val TEXT = "text"; private const val AI = "ai"; private const val ITEM = "item"
+        private const val LOST = "הטלפון סגר את העריכה באמצע, והשינויים לא נשמרו"
         /** Tests: no background threads. */
         internal var inline = false
         private val PENS = listOf(0xFFFF3B5C.toInt() to "אדום", 0xFFFF9F1C.toInt() to "כתום", 0xFFFFE14D.toInt() to "צהוב", 0xFF37D67A.toInt() to "ירוק", 0xFF2D9CFF.toInt() to "כחול", 0xFFB04DFF.toInt() to "סגול", 0xFFFFFFFF.toInt() to "לבן", 0xFF14161B.toInt() to "שחור")

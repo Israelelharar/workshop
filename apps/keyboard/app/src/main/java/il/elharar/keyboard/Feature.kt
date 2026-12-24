@@ -70,7 +70,7 @@ interface KeyboardHost {
 /** A tool with a panel of its own, kept out of the service. Listed in [Features.all]. */
 abstract class Feature(protected val host: KeyboardHost) {
     abstract val id: String
-    /** Its buttons in the "יצירה" group of the tools panel. Not asked for in private fields. */
+    /** Its buttons in the "יצירה" group of the tools panel (a LINK stands beside the group's title). Not asked for in private fields. */
     abstract fun tiles(): List<PanelEl.Btn>
     /** It works on words: its buttons stand among the AI actions and not under "יצירה". */
     open val onText = false

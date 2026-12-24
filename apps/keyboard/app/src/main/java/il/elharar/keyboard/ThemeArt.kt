@@ -105,6 +105,9 @@ object ThemeArt {
     /** The phone needs memory. Views that still want a scene ask for it again. */
     @Synchronized fun clear() { cache.clear(); KeySprites.clear() }
 
+    /** The keyboard is hidden: the scenes of other themes, which it showed before, go. */
+    @Synchronized fun rest(t: KbTheme) { cache.removeAll { it.key.art != t.art || it.key.end != t.bgBottom } }
+
     private fun make(t: KbTheme, w: Int, h: Int, view: View?) {
         val key = SceneKey(t.art!!, t.bgBottom, w, h)
         Background.want(key, view, urgent = true) { waited ->
@@ -841,6 +844,7 @@ object ThemeMini {
         key(pad, y, pad + iw * 0.2f, y + rh, 1); key(pad + iw * 0.2f, y, pad + iw * 0.76f, y + rh, if (t.keyStyle == null) 0 else 3); key(pad + iw * 0.76f, y, pad + iw, y + rh, 2)
         Icons.draw(c, "enter", pad + iw * 0.88f, y + rh / 2, rh * 0.52f, t.accentLabel)
         c.restore()
+        if (t.keyStyle != null) material.done()
         // a hairline so light themes keep an edge on a light page
         p.style = Paint.Style.STROKE; p.strokeWidth = max(1f, h * 0.007f); p.color = if (t.light) 0x1F000000 else 0x24FFFFFF
         c.drawRoundRect(p.strokeWidth / 2, p.strokeWidth / 2, w - p.strokeWidth / 2, h - p.strokeWidth / 2, corner, corner, p); p.style = Paint.Style.FILL

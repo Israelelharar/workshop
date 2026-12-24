@@ -66,7 +66,7 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
         fun tile(label: String, icon: String, ai: Boolean, f: () -> Unit) = PanelEl.Btn(label, icon, look = PanelEl.Look.TILE, ai = ai, action = f)
         return listOf(DrawKind.STICKER, DrawKind.MOVING, DrawKind.PICTURE, DrawKind.CARD).map { k -> tile(k.label, k.icon, true) { start(k) } } +
             tile("עריכת תמונה", "brush", false) { go(Stage.PHOTOS) } +
-            tile("היצירות שלי", "grid", false) { works = null; go(Stage.WORKS) }
+            PanelEl.Btn("היצירות שלי", "album", look = PanelEl.Look.LINK) { works = null; go(Stage.WORKS) }
     }
 
     private fun go(s: Stage) { stage = s; host.open(this) }
@@ -129,7 +129,7 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
         val touch = (ctx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager)?.isTouchExplorationEnabled == true
         var shownAt = 0L; var busy = false; var last = ""
         lateinit var a: AiAsk
-        a = AiAsk(DrawPrompts.system(w.kind, w.style), w.base?.let { DrawPrompts.change(w.kind, it, w.change) } ?: DrawPrompts.ask(w.kind, w.text, w.words, w.again), depth = 1, maxTokens = 14_000,
+        a = AiAsk(DrawPrompts.system(w.kind, w.style), w.base?.let { DrawPrompts.change(w.kind, it, w.change) } ?: DrawPrompts.ask(w.kind, w.text, w.words, w.again), depth = 1, maxTokens = 24_000,
             progress = { n ->
                 val p = (100 * (1 - exp(-n / 4200.0))).toInt().coerceAtMost(96)
                 if (ask === a && p > percent) { percent = p; if (live == null && !touch) host.refresh(this) }
@@ -258,9 +258,9 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
 
     private fun worksPanel(): List<PanelEl> {
         val l = ArrayList<PanelEl>(); val all = works
-        l += PanelEl.Title("היצירות שלי", "grid")
+        l += PanelEl.Title("היצירות שלי", "album")
         if (all == null) { later({ Works.list(ctx) }) { works = it ?: emptyList(); host.refresh(this) }; return l }
-        if (all.isEmpty()) { l += PanelEl.Empty("עוד אין כאן יצירות", "כל מדבקה, תמונה וברכה שתיצור תישמר כאן, במכשיר בלבד. במצב פרטי לא נשמר כלום."); l += PanelEl.Btn("מדבקה חדשה", "sticker", BarStyle.CHIP_ACCENT, footer = true) { fresh(DrawKind.STICKER) }; return l }
+        if (all.isEmpty()) { l += PanelEl.Empty("עוד אין כאן יצירות", "כל מדבקה, תמונה וברכה שתיצור תישמר כאן, במכשיר בלבד. במצב פרטי לא נשמר כלום.", "album"); l += PanelEl.Btn("מדבקה חדשה", "sticker", BarStyle.CHIP_ACCENT, footer = true) { fresh(DrawKind.STICKER) }; return l }
         val missing = all.filter { it.id !in thumbs }
         if (missing.isNotEmpty()) later({ missing.mapNotNull { w -> Works.thumb(ctx, w.id)?.let { w.id to it } } }) { r -> if (!r.isNullOrEmpty()) { thumbs.putAll(r); host.refresh(this) } }
         for (w in all) l += PanelEl.Thumb(thumbs[w.id], w.kind.label + ": " + w.title, onLong = { toDelete = w; go(Stage.DELETE) }, longLabel = "מחיקה", grid = true) { open(w) }

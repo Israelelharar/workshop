@@ -80,7 +80,8 @@ sealed class PanelEl {
 
     /** Waiting for an answer: a card with shimmering lines. */
     class Loading(val text: String) : PanelEl()
-    class Empty(val title: String, val text: String) : PanelEl()
+    /** Nothing here yet. [icon]: what would be here; null = copied texts. */
+    class Empty(val title: String, val text: String, val icon: String? = null) : PanelEl()
 
     /** An area that moves the text cursor under a dragging finger: [onMove] gets steps right / down. */
     class Pad(val cell: RectF, val hint: String, val onDouble: () -> Unit, val onMove: (Int, Int) -> Unit) : PanelEl()
@@ -128,6 +129,8 @@ class PanelView(context: Context) : View(context) {
     private val r1 = RectF()
     private var dots = FloatArray(0)
     internal fun elementsForTest(): List<PanelEl> = els
+    /** Words in tiles and texts that did not fit and end with "…". */
+    internal fun cutForTest() = placed.mapNotNull { p -> p.layout?.takeIf { p.el !is PanelEl.Clip && it.lineCount > 0 && it.getEllipsisCount(it.lineCount - 1) > 0 }?.text?.toString() }
     internal fun rectForTest(el: PanelEl): RectF? = placed.firstOrNull { it.el === el }?.let { screen(it, RectF()) }
 
     private var contentH = 0f
@@ -298,7 +301,8 @@ class PanelView(context: Context) : View(context) {
             is PanelEl.Thumb -> if (el.grid) {
                 val cols = max(4, (w / (100 * dp)).toInt()); placed += Placed(el, cell("thumb", cols, (w - 2 * pad - (cols - 1) * gap) / cols))
             } else {
-                val tw = 76 * dp; val th = 116 * dp
+                // On a low keyboard (landscape) the whole card with its caption still shows above the buttons.
+                val tw = 76 * dp; val th = min(116 * dp, max(74 * dp, viewH - y - 10 * dp))
                 if (lane == null) {
                     newline()
                     lane = Lane(y, y + th).also { l -> oldLanes.getOrNull(lanes.size)?.let { l.scroll = it.scroll }; lanes += l }
@@ -313,7 +317,7 @@ class PanelView(context: Context) : View(context) {
                 el.footer -> {}
                 el.look == PanelEl.Look.KEY -> placed += Placed(el, cellRect(el.cell ?: RectF(0f, 0f, 1f, 1f)), fixed = true)
                 el.look == PanelEl.Look.TILE -> {
-                    val cols = max(if (big) 3 else 4, (w / (104 * dp)).toInt())
+                    val cols = max(if (big || w < 300 * dp) 3 else 4, (w / (104 * dp)).toInt()) // one-handed: whole words, not halves
                     val r = cell("tile", cols, 74 * dp)
                     placed += Placed(el, r, layoutText(el.label, tileP, r.width() - 8 * dp, 2, Layout.Alignment.ALIGN_CENTER, 0f))
                 }
@@ -373,7 +377,8 @@ class PanelView(context: Context) : View(context) {
             is PanelEl.Empty -> {
                 newline()
                 val sl = layoutText(el.text, noteP, w - 72 * dp, 4, Layout.Alignment.ALIGN_CENTER)
-                val bh = 114 * dp + sl.height + 6 * dp
+                // Where there is little height, the words come before the drawing.
+                val bh = (if (y + 120 * dp + sl.height > viewH) 34 else 114) * dp + sl.height + 6 * dp
                 placed += Placed(el, RectF(pad, y, w - pad, y + bh), sl); y += bh + gap
             }
             is PanelEl.Pad -> {
@@ -503,11 +508,12 @@ class PanelView(context: Context) : View(context) {
             is PanelEl.Card -> drawCard(c, el, p, down)
             is PanelEl.Loading -> drawLoading(c, el, r)
             is PanelEl.Empty -> {
-                c.save(); c.scale(0.8f, 0.8f, r.centerX(), r.top + 42 * dp); drawEmptyArt(c, r.centerX(), r.top + 42 * dp); c.restore()
+                val sl = p.layout ?: return; val top = r.bottom - sl.height - 6 * dp
+                if (r.height() - sl.height > 100 * dp) { c.save(); c.scale(0.8f, 0.8f, r.centerX(), r.top + 42 * dp); drawEmptyArt(c, r.centerX(), r.top + 42 * dp, el.icon); c.restore() }
                 tp.typeface = bold; tp.textSize = 15.5f * dp; tp.color = u.ink; tp.textAlign = Paint.Align.CENTER
-                c.drawText(el.title, r.centerX(), r.top + 104 * dp, tp)
+                c.drawText(Draw.fitSmaller(el.title, r.width() - 8 * dp, tp), r.centerX(), top - 10 * dp, tp)
                 noteP.color = u.soft
-                c.save(); c.translate(r.centerX() - (p.layout?.width ?: 0) / 2f, r.top + 112 * dp); p.layout?.draw(c); c.restore()
+                c.save(); c.translate(r.centerX() - sl.width / 2f, top - 2 * dp); sl.draw(c); c.restore()
             }
             is PanelEl.Pad -> drawPad(c, el, p)
         }
@@ -571,7 +577,7 @@ class PanelView(context: Context) : View(context) {
                 if (accent) surface.accent(c, r, 14 * dp, u) else surface.card(c, r, 14 * dp, theme)
                 if (down) surface.fill(c, r, 14 * dp, u.pressed)
                 tp.typeface = medium; tp.textSize = 14.5f * dp; tp.color = if (accent) u.onAccent else u.ink; tp.textAlign = Paint.Align.CENTER
-                c.drawText(Draw.fitStart(el.label, r.width() - 16 * dp, tp), r.centerX(), Draw.base(r.centerY(), tp), tp)
+                c.drawText(Draw.fitSmaller(el.label, r.width() - 12 * dp, tp), r.centerX(), Draw.base(r.centerY(), tp), tp)
             }
             PanelEl.Look.KEY -> {
                 val rad = min(13 * dp, r.height() / 2.6f)
@@ -592,7 +598,7 @@ class PanelView(context: Context) : View(context) {
                 if (el.icon != null) Icons.draw(c, el.icon, r.centerX(), if (twoLines) r.centerY() - 8 * dp else r.centerY(), size, fg)
                 if (twoLines) {
                     tp.typeface = medium; tp.textSize = 11.5f * dp; tp.color = fg; tp.textAlign = Paint.Align.CENTER
-                    c.drawText(Draw.fitStart(el.label, r.width() - 4 * dp, tp), r.centerX(), r.centerY() + 16.5f * dp, tp)
+                    c.drawText(Draw.fitSmaller(el.label, r.width() - 4 * dp, tp, 0.72f), r.centerX(), r.centerY() + 16.5f * dp, tp)
                 }
             }
             PanelEl.Look.ICON -> {
@@ -617,7 +623,7 @@ class PanelView(context: Context) : View(context) {
                 // Little room (a narrow phone): the icon goes first, then the letters get a bit smaller.
                 val icon = el.icon != null && (!p.fixed || tp.measureText(label) <= r.width() - 44 * dp)
                 val room = r.width() - (if (icon) 44 else 20) * dp
-                if (p.fixed) tp.measureText(label).let { if (it > room) tp.textSize *= max(0.8f, room / it) }
+                tp.measureText(label).let { if (it > room) tp.textSize *= max(0.8f, room / it * 0.99f) }
                 val s = Draw.fitStart(label, r.width() - (if (icon) 52 else if (p.fixed) 18 else 28) * dp, tp).let { if (p.fixed && icon) label else it }
                 // Icon and label are centered together.
                 val iw = if (icon) 25 * dp else 0f
@@ -666,7 +672,7 @@ class PanelView(context: Context) : View(context) {
         }
         if (el.caption.isNotEmpty()) { // a small tag that stays readable on any picture
             tp.typeface = medium; tp.textSize = 10.5f * dp; tp.textAlign = Paint.Align.CENTER; tp.color = 0xFFFFFFFF.toInt()
-            val s = Draw.fitStart(el.caption, r.width() - 20 * dp, tp); val tw = tp.measureText(s) / 2 + 7 * dp
+            val s = Draw.fitSmaller(el.caption, r.width() - 12 * dp, tp, 0.85f); val tw = min(tp.measureText(s) / 2 + 7 * dp, r.width() / 2 - 2 * dp)
             r1.set(r.centerX() - tw, r.bottom - 24 * dp, r.centerX() + tw, r.bottom - 6 * dp)
             surface.fill(c, r1, 9 * dp, 0xC4101216.toInt())
             c.drawText(s, r.centerX(), Draw.base(r1.centerY(), tp), tp)
@@ -686,7 +692,7 @@ class PanelView(context: Context) : View(context) {
             paint.color = u.accent; c.drawCircle(x, y, 9.5f * dp, paint); Icons.draw(c, "done", x, y, 13 * dp, u.onAccent)
         }
         tp.typeface = if (el.selected) bold else medium; tp.textSize = 12.5f * dp; tp.color = if (el.selected) u.accentInk else u.ink; tp.textAlign = Paint.Align.CENTER
-        c.drawText(Draw.fitStart(el.theme.name, r.width() - 4 * dp, tp), r.centerX(), Draw.base(r.top + ph + 15 * dp, tp), tp)
+        c.drawText(Draw.fitSmaller(el.theme.name, r.width(), tp), r.centerX(), Draw.base(r.top + ph + 15 * dp, tp), tp)
     }
 
     private var shimmer: LinearGradient? = null
@@ -715,7 +721,7 @@ class PanelView(context: Context) : View(context) {
     }
 
     /** Two loose notes behind a clipboard: "nothing copied yet". */
-    private fun drawEmptyArt(c: Canvas, cx: Float, cy: Float) {
+    private fun drawEmptyArt(c: Canvas, cx: Float, cy: Float, icon: String?) {
         val u = colors
         paint.color = u.groupBg; c.drawCircle(cx, cy, 50 * dp, paint)
         fun note(dx: Float, dy: Float, deg: Float, color: Int) {
@@ -729,9 +735,10 @@ class PanelView(context: Context) : View(context) {
         r1.set(cx - 25 * dp, cy - 30 * dp, cx + 25 * dp, cy + 34 * dp)
         surface.fill(c, r1, 9 * dp, KeyboardView.blend(u.tile, if (theme.light) 0xFFFFFFFF.toInt() else theme.label, if (theme.light) 0.6f else 0.08f))
         surface.stroke(c, r1, 9 * dp, u.accentInk, 2 * dp)
-        r1.set(cx - 11 * dp, cy - 36 * dp, cx + 11 * dp, cy - 24 * dp); surface.fill(c, r1, 5 * dp, u.accentInk)
+        if (icon != null) Icons.draw(c, icon, cx, cy + 2 * dp, 32 * dp, u.accentInk)
+        else { r1.set(cx - 11 * dp, cy - 36 * dp, cx + 11 * dp, cy - 24 * dp); surface.fill(c, r1, 5 * dp, u.accentInk) }
         paint.color = KeyboardView.withAlpha(u.accentInk, 0x70)
-        for (i in 0..2) { val y = cy - 10 * dp + i * 12 * dp; c.drawRoundRect(cx - (if (i == 2) 0f else 14f) * dp, y, cx + 14 * dp, y + 4 * dp, 2 * dp, 2 * dp, paint) }
+        if (icon == null) for (i in 0..2) { val y = cy - 10 * dp + i * 12 * dp; c.drawRoundRect(cx - (if (i == 2) 0f else 14f) * dp, y, cx + 14 * dp, y + 4 * dp, 2 * dp, 2 * dp, paint) }
         Icons.draw(c, "ai", cx + 50 * dp, cy - 30 * dp, 20 * dp, u.accentInk)
         paint.color = u.accentInk; c.drawCircle(cx - 48 * dp, cy - 26 * dp, 2.4f * dp, paint); c.drawCircle(cx - 56 * dp, cy + 20 * dp, 1.7f * dp, paint)
     }

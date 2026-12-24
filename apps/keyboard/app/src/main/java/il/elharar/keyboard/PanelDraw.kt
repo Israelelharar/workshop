@@ -61,6 +61,13 @@ class UiColors(val t: KbTheme) {
         }
         fun contrast(a: Int, b: Int): Double { val x = luminance(a); val y = luminance(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05) }
 
+        /** The hairline around tiles and cards: the theme's own, or a stronger one where nobody would see where a tile ends. */
+        fun edge(t: KbTheme): Int {
+            val bg = KeyboardView.blend(t.bgTop, t.bgBottom, 0.5f); val tile = KeyboardView.over(t.key, bg)
+            if (contrast(tile, bg) >= 1.2 || t.keyStroke != 0 && contrast(KeyboardView.over(t.keyStroke, tile), bg) >= 1.5) return t.keyStroke
+            return KeyboardView.withAlpha(t.label, if (t.light) 0x2E else 0x4A)
+        }
+
         /** [c] moved toward [goal] in small steps until it reads on every one of [on]. */
         private fun toward(c: Int, goal: Int, min: Double, vararg on: Int): Int {
             var i = 0
@@ -93,6 +100,20 @@ object Draw {
         while (lo < hi) { val mid = (lo + hi + 1) / 2; if (p.measureText(s.substring(0, mid) + "…") <= avail) lo = mid else hi = mid - 1 }
         if (lo in 1 until s.length && Character.isLowSurrogate(s[lo])) lo-- // never split an emoji
         return s.substring(0, lo) + "…"
+    }
+
+    /** Like [fitStart], but the letters first get smaller, down to [least] of their size. Leaves [p] at the size to draw with. */
+    fun fitSmaller(s: String, avail: Float, p: Paint, least: Float = 0.8f): String {
+        val w = p.measureText(s)
+        if (w > avail && avail > 0) p.textSize *= max(least, avail / w * 0.99f)
+        return fitStart(s, avail, p)
+    }
+
+    /** As many whole words from the start of [s] as fit; "" if not even one does. */
+    fun fitWords(s: String, avail: Float, p: Paint): String {
+        var t = s
+        while (t.isNotEmpty() && p.measureText(t) > avail) t = t.substringBeforeLast(' ', "")
+        return t
     }
 
     /** The end of [s] that fits in [avail] px, prefixed by "…" if cut. */
@@ -164,11 +185,14 @@ class Surface(private val dp: Float) {
     private var gShader: LinearGradient? = null
     private val gMatrix = android.graphics.Matrix()
 
+    private var edgeOf: KbTheme? = null; private var edge = 0
+
     fun fill(c: Canvas, r: RectF, rad: Float, color: Int) { p.style = Paint.Style.FILL; p.color = color; c.drawRoundRect(r, rad, rad, p) }
 
     fun card(c: Canvas, r: RectF, rad: Float, t: KbTheme, color: Int = t.key) {
         fill(c, r, rad, color)
-        if (t.keyStroke != 0) stroke(c, r, rad, t.keyStroke, dp)
+        if (edgeOf != t) { edgeOf = t; edge = UiColors.edge(t) }
+        if (edge != 0) stroke(c, r, rad, edge, dp)
     }
 
     fun stroke(c: Canvas, r: RectF, rad: Float, color: Int, width: Float) {

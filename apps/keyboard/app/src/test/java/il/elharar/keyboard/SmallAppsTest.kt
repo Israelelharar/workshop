@@ -59,7 +59,7 @@ class SmallAppsTest {
 
     @Before fun setUp() {
         app.getSharedPreferences("settings", 0).edit().clear().commit()
-        File(app.filesDir, "apps").deleteRecursively()
+        File(app.filesDir, "apps").deleteRecursively(); Unsent.forget()
         srv = FakeAiServer(); srv.type = "text/event-stream"
         Prefs(app).apply { aiEnabled = true; aiProvider = AiProvider.CLAUDE }
         AppMaker.client = { AiClient(Prefs(it), SecureStore(it)).apply { testKey = "k"; claudeBase = srv.base } }

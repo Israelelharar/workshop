@@ -26,6 +26,7 @@ internal data class KeyRole(val kind: KeyKind, val row: Int, val col: Int)
  */
 internal class KeyMaterials {
     private val g = Pen()
+    fun done() = g.done()
 
     companion object {
         /** The names an AI answer may use, with what they look like. */

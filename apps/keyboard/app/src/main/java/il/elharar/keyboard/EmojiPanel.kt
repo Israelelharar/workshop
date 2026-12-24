@@ -685,13 +685,16 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
         return 1f
     }
 
+    internal fun titleRoom() = width - 24 * dp - spots.filter { it.id == "search" || it.id.startsWith("tab:") }.maxOf { it.rect.right }
+
     private fun drawTop(c: Canvas, cur: Section?) {
         val u = colors
         if (scrollY0 > 1f) { paint.color = u.line; c.drawRect(0f, topH - max(1f, dp / 2), width.toFloat(), topH, paint) }
         text.typeface = bold; text.textSize = 13.5f * dp; text.color = u.soft; text.textAlign = Paint.Align.RIGHT
-        if (cur != null) c.drawText(cur.title, width - 14 * dp, Draw.base(topH / 2 + dp, text), text)
-        text.textAlign = Paint.Align.CENTER
         val first = spots.first { it.id == "tab:EMOJI" }.rect; val last = spots.first { it.id == "tab:PHRASES" }.rect
+        // On a narrow keyboard the title keeps clear of the tabs.
+        if (cur != null) c.drawText(Draw.fitWords(cur.title, titleRoom(), text), width - 14 * dp, Draw.base(topH / 2 + dp, text), text)
+        text.textAlign = Paint.Align.CENTER
         pr.set(first.left, first.top, last.right, last.bottom); surface.card(c, pr, pr.height() / 2, theme)
         for (s in spots) when {
             s.id == "search" -> { surface.card(c, s.rect, s.rect.height() / 2, theme); if (s === pressedSpot) surface.fill(c, s.rect, s.rect.height() / 2, u.pressed)

@@ -341,7 +341,7 @@ class LookScreen(a: SettingsActivity) : Screen(a, Cat.LOOK) {
         }.apply { isHorizontalScrollBarEnabled = false; addView(row) }
         body.addView(chips, top(6))
 
-        body.addView(ui.button("עיצוב לפי תיאור", icon = "wand") { describe() }.apply { contentDescription = "עיצוב לפי תיאור, עם בינה מלאכותית" }, top(8)); anchors["theme_maker"] = body.getChildAt(body.childCount - 1)
+        body.addView(ui.button("עיצוב לפי תיאור", icon = "design") { describe() }.apply { contentDescription = "עיצוב לפי תיאור, עם בינה מלאכותית" }, top(8)); anchors["theme_maker"] = body.getChildAt(body.childCount - 1)
 
         val cur = if (a.nightSlot) prefs.nightThemeId else prefs.themeId
         val cards = ArrayList<Pair<String, ThemeCard>>()

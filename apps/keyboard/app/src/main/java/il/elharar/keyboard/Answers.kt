@@ -259,7 +259,7 @@ abstract class AnswerFeature(host: KeyboardHost) : Feature(host) {
         when (val st = state) {
             State.Home -> {
                 if (host.ai.isReady()) return home()
-                l += PanelEl.Empty("הבינה המלאכותית כבויה", "מדביקים מפתח בהגדרות ומדליקים. שום דבר לא נשלח לפני כן.")
+                l += PanelEl.Empty("הבינה המלאכותית כבויה", "מדביקים מפתח בהגדרות ומדליקים. שום דבר לא נשלח לפני כן.", "ai")
                 l += PanelEl.Btn("פתיחת ההגדרות", "settings", BarStyle.CHIP_ACCENT, footer = true) { host.openSettings("ai") }
             }
             is State.Busy -> {

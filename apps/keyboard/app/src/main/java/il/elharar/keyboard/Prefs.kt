@@ -75,6 +75,8 @@ class Prefs(context: Context) {
     var oneHand get() = i("one_hand", 0); set(v) = sp.edit().putInt("one_hand", v).apply()
     /** Hebrew backspace: true = end of top row, false = end of third row. */
     var deleteTop get() = b("delete_top", true); set(v) = sp.edit().putBoolean("delete_top", v).apply()
+    /** How many of [Discover] were seen. */
+    var discovered get() = i("discovered", 0); set(v) = sp.edit().putInt("discovered", v).apply()
     var tipsShown get() = i("tips_shown", 0); set(v) = sp.edit().putInt("tips_shown", v).apply()
     var spaceSwipeLang get() = b("space_swipe_lang", false); set(v) = sp.edit().putBoolean("space_swipe_lang", v).apply()
     /** With a decorative-font theme (Rashi): show the live preview + "send as image" bar. */

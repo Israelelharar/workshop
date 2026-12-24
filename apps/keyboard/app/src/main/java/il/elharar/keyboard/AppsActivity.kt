@@ -51,7 +51,7 @@ class AppsActivity : Activity() {
         val side = maxOf(ui.dp(16), (resources.displayMetrics.widthPixels - ui.dp(640)) / 2)
         body = ui.column().apply { setPaddingRelative(side, ui.dp(8), side, ui.dp(36)) }
         scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        draft = s?.getString("draft") ?: ""; aside = s?.getBoolean("aside") ?: false
+        draft = s?.getString("draft") ?: Unsent.get(this, Unsent.NEW); aside = s?.getBoolean("aside") ?: false
         AppMaker.recover(this)
         if (s == null && AppMaker.job?.done != null) AppMaker.clear(this) // made while this screen was closed: it is in the list, marked as new
         AppMaker.watchers += watcher
@@ -67,12 +67,26 @@ class AppsActivity : Activity() {
         i.removeExtra("kind")
         val kind = AppMaker.Kind.values().firstOrNull { it.name == k && it != AppMaker.Kind.NEW } ?: return
         aside = false
-        if (!AppMaker.start(this, kind, i.getStringExtra("text").orEmpty(), i.getStringExtra("app"))) toast("עוד לא סיימתי את האפליקציה הקודמת. אפשר לנסות שוב בעוד רגע")
+        val text = i.getStringExtra("text").orEmpty(); val app = i.getStringExtra("app").orEmpty()
+        // The words that waited are in the new ones now, if he saw them when he wrote.
+        if (kind == AppMaker.Kind.CHANGE && Unsent.get(this, app) == i.getStringExtra("was")) Unsent.put(this, app, "")
+        AppMaker.job?.let { if (it.error != null) putBack(it) } // its place is taken now
+        if (AppMaker.start(this, kind, text, app)) return
+        if (kind == AppMaker.Kind.CHANGE) Unsent.add(this, app, text)
+        toast(if (kind == AppMaker.Kind.CHANGE) "הבקשה נשמרה. קודם נגמור את האפליקציה שנבנית עכשיו" else "עוד לא סיימתי את האפליקציה הקודמת. אפשר לנסות שוב בעוד רגע")
+    }
+
+    /** The words of a request that came to nothing: a wish goes back to the box, a change waits for its app. */
+    private fun putBack(j: AppMaker.Job) {
+        // A next wish that he began meanwhile stays too.
+        if (j.kind == AppMaker.Kind.NEW) draft = if (draft.isBlank() || draft.trim() == j.text) j.text else j.text + "\n\n" + draft
+        if (j.kind == AppMaker.Kind.CHANGE && j.appId != null) Unsent.add(this, j.appId, j.text)
     }
 
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putString("draft", box?.text?.toString() ?: draft); o.putBoolean("aside", aside) }
     override fun onResume() { super.onResume(); front = true; AppMaker.watched = true; val d = AppMaker.job?.done; if (d != null) jobChanged() else refresh() }
-    override fun onPause() { super.onPause(); front = false; AppMaker.watched = false }
+    override fun onPause() { super.onPause(); front = false; AppMaker.watched = false
+        val t = box?.text?.toString() ?: draft; Unsent.put(this, Unsent.NEW, if (t.trim() == AppMaker.job?.text) "" else t) } // what is being made is kept by its maker
     override fun onDestroy() { super.onDestroy(); AppMaker.watchers -= watcher; main.removeCallbacksAndMessages(null) }
 
     @SuppressLint("MissingSuperCall") @Deprecated("plain Activity API")
@@ -83,7 +97,7 @@ class AppsActivity : Activity() {
         val d = j?.done
         if (d != null) {
             // Straight into the new app if the user waited for it; otherwise it is in the list with a mark.
-            if (front && !aside) { AppMaker.clear(this); draft = ""; build(); RunActivity.open(this, d.id); return }
+            if (front && !aside) { AppMaker.clear(this); if (draft.trim() == j.text) draft = ""; build(); RunActivity.open(this, d.id); return }
             if (front) { if (box?.text?.toString()?.trim() == j.text) box?.setText(""); AppMaker.clear(this); aside = false; toast("\"${d.name}\" מוכנה!"); build(); return }
             return
         }
@@ -117,6 +131,7 @@ class AppsActivity : Activity() {
     private fun home(j: AppMaker.Job?) {
         scroll.scrollTo(0, 0)
         if (j?.running == true) busy(j)
+        waitingChanges()
         val c = ui.card().apply { showDividers = 0; setPaddingRelative(0, ui.dp(20), 0, ui.dp(18)) }
         fun inner(t: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = ui.dp(t); marginStart = ui.dp(18); marginEnd = ui.dp(18) }
         c.addView(ui.text("מה לבנות לך?", 27f, ui.text, ui.black).also { Ui.heading(it) }, inner())
@@ -150,7 +165,7 @@ class AppsActivity : Activity() {
         val g = CellGrid(this, if (resources.configuration.screenWidthDp >= 600) 5 else if (resources.configuration.fontScale > 1.4f) 2 else 3, ui.dp(10))
         for (app in l) {
             val v = ui.column().apply { gravity = Gravity.CENTER_HORIZONTAL; background = ui.ripple(ui.round(ui.card, 22f), 22f); setPadding(ui.dp(8), ui.dp(16), ui.dp(8), ui.dp(14))
-                setOnClickListener { RunActivity.open(this@AppsActivity, app.id) }
+                setOnClickListener { RunActivity.open(this@AppsActivity, app.id, Unsent.get(this@AppsActivity, app.id)) }
                 setOnLongClickListener { AppMenu(this@AppsActivity, ui, app).show(); true }
                 contentDescription = app.name + if (app.fresh) ", חדשה" else ""; Ui.asButton(this, "תפריט") }
             v.addView(TileView(ui, app, ui.dp(62)), LinearLayout.LayoutParams(ui.dp(62), ui.dp(62)))
@@ -159,6 +174,21 @@ class AppsActivity : Activity() {
             g.addView(v)
         }
         body.addView(g)
+    }
+
+    /** Changes he asked for that were not made; a tap opens the app with the words ready to be sent. */
+    private fun waitingChanges() {
+        for ((app, text) in Unsent.changes(this)) {
+            val r = ui.row().apply { background = ui.ripple(ui.round(ui.card, 20f), 20f); setPaddingRelative(ui.dp(14), ui.dp(10), ui.dp(4), ui.dp(10)); minimumHeight = ui.dp(64)
+                setOnClickListener { RunActivity.open(this@AppsActivity, app.id, text, ask = true) }; Ui.asButton(this) }
+            r.addView(TileView(ui, app, ui.dp(38)), LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)))
+            val t = ui.column()
+            t.addView(ui.text("שינוי שמחכה ל\"${app.name}\"", 15.5f, ui.text, ui.bold))
+            t.addView(ui.text(text.replace('\n', ' '), 13.5f, ui.sub).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPaddingRelative(0, ui.dp(3), 0, 0) })
+            r.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(12) })
+            r.addView(ui.iconButton("close", "מחיקת הבקשה ל\"${app.name}\"", ui.sub, 18f) { Unsent.put(this, app.id, ""); build() })
+            body.addView(r); body.addView(View(this), LinearLayout.LayoutParams(1, ui.dp(14)))
+        }
     }
 
     /** While one is being made and the user looks around. */
@@ -205,6 +235,7 @@ class AppsActivity : Activity() {
         val say = ui.text("", 15f, ui.text, ui.medium).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
         body.addView(say, top(18))
         body.addView(ui.text("אפשר לצאת מכאן. כשהאפליקציה תהיה מוכנה, היא תחכה לך ברשימה.", 13.5f, ui.sub).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER }, top(8))
+        waitingNote(body)
         body.addView(ui.button("ביטול", Ui.Kind.SOFT, "close") { stop() }, top(20))
         val last = AppMaker.lastSeconds(this)
         ticking(200) {
@@ -222,6 +253,9 @@ class AppsActivity : Activity() {
         }
     }
 
+    private fun waitingNote(to: LinearLayout) = Unsent.changes(this).forEach { (app, _) ->
+        to.addView(ui.text("השינוי שביקשת ל\"${app.name}\" שמור, ומחכה ברשימה.", 14.5f, ui.accent, ui.medium).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER }, top(14)) }
+
     /** Calls [f] now and every [ms]. */
     private fun ticking(ms: Long, f: () -> Unit) {
         clock = f; f()
@@ -232,10 +266,9 @@ class AppsActivity : Activity() {
     /** Cancelled or put away: a new wish goes back to the box, and a change returns to its app. */
     private fun stop() {
         val j = AppMaker.job
-        // A next wish that he began meanwhile stays too.
-        if (j != null && j.kind == AppMaker.Kind.NEW) draft = if (draft.isBlank() || draft.trim() == j.text) j.text else j.text + "\n\n" + draft
+        if (j != null) putBack(j)
         AppMaker.clear(this); build()
-        if (j?.appId != null && AppStore.find(this, j.appId) != null) RunActivity.open(this, j.appId)
+        if (j?.appId != null && AppStore.find(this, j.appId) != null) RunActivity.open(this, j.appId, Unsent.get(this, j.appId))
     }
 
     private fun failed(j: AppMaker.Job) {
@@ -278,7 +311,8 @@ class AppsActivity : Activity() {
         private val LINES = listOf("הקוד נכתב עכשיו, שורה אחרי שורה", "עיצוב, כפתורים, חישובים: הכול בקובץ אחד", "כל התווים האלה יהפכו למסך אחד פשוט", "בינתיים אפשר למתוח את הגב", "אם משהו לא ייצא מדויק, אפשר לבקש שינוי")
 
         fun intent(ctx: Context): Intent = Intent(ctx, AppsActivity::class.java)
-        fun work(ctx: Context, k: AppMaker.Kind, text: String, app: String): Intent = intent(ctx).putExtra("kind", k.name).putExtra("text", text).putExtra("app", app)
+        /** [was]: words that waited for this app ([Unsent]) and were shown to the user. */
+        fun work(ctx: Context, k: AppMaker.Kind, text: String, app: String, was: String = ""): Intent = intent(ctx).putExtra("kind", k.name).putExtra("text", text).putExtra("app", app).putExtra("was", was)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         /** The phone's own bars in the color of the screen. */

@@ -42,8 +42,8 @@ class LostWorkTest {
     private val svg = "<svg viewBox='0 0 512 512'><circle cx='256' cy='256' r='200' fill='#c33'/><rect x='200' y='200' width='90' height='90' fill='#38f'/></svg>"
 
     @Before fun setUp() {
-        EditActivity.inline = true; app.getSharedPreferences("settings", 0).edit().clear().commit(); Works.dir(app).deleteRecursively()
-        File(app.filesDir, "apps").deleteRecursively(); File(app.cacheDir, "images").deleteRecursively()
+        EditActivity.inline = true; EditDraft.dir(app).deleteRecursively(); app.getSharedPreferences("settings", 0).edit().clear().commit(); Works.dir(app).deleteRecursively()
+        File(app.filesDir, "apps").deleteRecursively(); Unsent.forget(); File(app.cacheDir, "images").deleteRecursively()
         Prefs(app).apply { aiEnabled = true; aiProvider = AiProvider.CLAUDE }
         AppMaker.client = { AiClient(Prefs(it), SecureStore(it)).apply { testKey = "k"; claudeBase = srv.base } }
     }
@@ -94,6 +94,7 @@ class LostWorkTest {
 
     @Test fun afterThePhoneClosedTheEditorThePickedPictureIsOpenedAgain() {
         val picked = Uri.fromFile(photo("pic_9.jpg", 500, 400)); val c = Robolectric.buildActivity(EditActivity::class.java, intent(null)).setup(); val a = c.get(); idle()
+        Prefs(app).incognito = true // else there is a draft: EditDraftTest
         a.load(picked); idle(); a.toolForTest("CROP"); click(a.window.decorView, "היפוך"); val b = Bundle(); c.saveInstanceState(b)
         val n = Robolectric.buildActivity(EditActivity::class.java, intent(null)).setup(b).get(); idle()
         assertEquals(500f, n.state!!.w); assertTrue("says what was lost", ShadowToast.getTextOfLatestToast().contains("לא נשמרו"))

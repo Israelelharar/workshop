@@ -26,12 +26,12 @@ class PhotoFeature(host: KeyboardHost) : Feature(host) {
     private var error: String? = null
     private var again: (() -> Unit)? = null
 
-    override fun tiles() = if (!host.ai.isReady()) emptyList() else listOf(PanelEl.Btn("תמונה כמו צילום", "image", look = PanelEl.Look.TILE, ai = true) { host.open(this) })
+    override fun tiles() = if (!host.ai.isReady()) emptyList() else listOf(PanelEl.Btn("תמונה כמו צילום", "camera", look = PanelEl.Look.TILE, ai = true) { host.open(this) })
 
     override fun panel(): List<PanelEl> {
         val l = ArrayList<PanelEl>()
         val m = made; val e = error
-        l += PanelEl.Title("תמונה כמו צילום", "image")
+        l += PanelEl.Title("תמונה כמו צילום", "camera")
         when {
             !host.ai.photoReady() -> {
                 l += PanelEl.Body("Claude מצייר איורים. תמונות שנראות כמו צילום יוצרת Google, והיא גובה על זה כסף: בערך 3-4 סנט לתמונה, ישירות מהחשבון שלך שם. צריך מפתח של Google עם חיוב פעיל.", boxed = true)
@@ -49,7 +49,7 @@ class PhotoFeature(host: KeyboardHost) : Feature(host) {
             m != null -> {
                 l += PanelEl.Picture(m.bmp, "התמונה: ${m.words}", checker = m.look.clear)
                 l += PanelEl.Btn("שלח", "send", BarStyle.CHIP_ACCENT, footer = true) { if (there(m) && host.sendPicture(m.file, if (m.look.clear) "image/png" else "image/jpeg", if (m.look.clear) "מדבקה" else "תמונה")) host.keys() }
-                l += PanelEl.Btn("שנה", "wand", footer = true) { host.ask(Prompt("מה לשנות בתמונה?", "שנה", "wand", onCancel = { host.open(this) }) { w -> make(w, m) }) }
+                l += PanelEl.Btn("שנה", "brush", footer = true) { host.ask(Prompt("מה לשנות בתמונה?", "שנה", "brush", onCancel = { host.open(this) }) { w -> make(w, m) }) }
                 l += PanelEl.Btn("עוד אחת", "retry", footer = true) { make(m.words, null) }
                 l += PanelEl.Body((if (host.prefs.incognito) "במצב פרטי התמונה לא נשמרת. " else "נשמרה ב\"היצירות שלי\". ") + "כל שינוי או תמונה נוספת עולים שוב בערך 3-4 סנט", tone = PanelEl.Tone.NOTE)
                 l += PanelEl.Btn("חדש", "close", footer = true) { made = null; host.refresh(this) }
@@ -57,7 +57,7 @@ class PhotoFeature(host: KeyboardHost) : Feature(host) {
             else -> {
                 for (k in Look.values()) l += PanelEl.Btn(k.label, style = if (k == look) BarStyle.CHIP_ACCENT else BarStyle.CHIP, on = k == look) { look = k; host.refresh(this) }
                 l += PanelEl.Body("מה שתכתוב יישלח אל Google. כל תמונה עולה בערך 3-4 סנט מהחשבון שלך שם. Google מוסיפה לתמונה סימן נסתר שהיא נוצרה ב-AI.", tone = PanelEl.Tone.NOTE)
-                l += PanelEl.Btn("מה ליצור?", "wand", BarStyle.CHIP_ACCENT, footer = true) { host.ask(Prompt("למשל: כלב גולש על הגלים", "צור", "image", onCancel = { host.open(this) }) { w -> make(w, null) }) }
+                l += PanelEl.Btn("מה ליצור?", "keyboard", BarStyle.CHIP_ACCENT, footer = true) { host.ask(Prompt("למשל: כלב גולש על הגלים", "צור", "camera", onCancel = { host.open(this) }) { w -> make(w, null) }) }
             }
         }
         return l

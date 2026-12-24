@@ -181,6 +181,35 @@ object AppStore {
         f.readLines().filter { ID.matches(it) }.distinct().also { f.delete() }
     }
 
+    // ---- for the backup ([AppBackup]) ----
+
+    fun pack(ctx: Context, a: MiniApp): JSONObject? {
+        val o = json(ctx, a.id) ?: return null; val vs = JSONArray()
+        for (v in a.versions) html(ctx, a, v.n)?.let { vs.put(JSONObject().put("n", v.n).put("note", v.note).put("at", v.at).put("html", it)) }
+        return if (vs.length() == 0) null else JSONObject().put("id", a.id).put("name", a.name).put("named", o.optBoolean("named")).put("created", a.created).put("used", a.used).put("v", a.version).put("versions", vs)
+    }
+    /** Marks of the user's apps: those that are here are not added once more. */
+    fun pages(ctx: Context): Set<String> = mine(ctx).flatMapTo(HashSet()) { a -> a.versions.mapNotNull { v -> html(ctx, a, v.n)?.let { AppBackup.mark(a.id, it) } } + listOfNotNull(html(ctx, a)?.let { AppBackup.mark(a.name, it) }) }
+    /** True = added, false = it is here already ([here] from [pages]), null = not a whole app. Every page passes what a new one has to pass. */
+    fun unpack(ctx: Context, o: JSONObject, here: Set<String>): Boolean? = locked(ctx) {
+        class V(val n: Int, val note: String, val at: Long, val html: String)
+        val now = System.currentTimeMillis()
+        val all = AppBackup.versions(o.getJSONArray("versions")).mapNotNull { v -> AppCode.fromAnswer(v.optString("html"))?.takeIf { it.length <= MAX_HTML }?.let { V(v.optInt("n"), v.optString("note").take(AppMaker.MAX_TEXT), v.optLong("at").coerceIn(0, now), it) } }.takeLast(KEEP)
+        val open = all.firstOrNull { it.n == o.optInt("v") } ?: all.lastOrNull() ?: return@locked null
+        val name = AppCode.clean(o.optString("name")).ifEmpty { AppCode.title(open.html) }
+        val old = o.optString("id").takeIf { i -> i.length == 10 && ID.matches(i) || READY.any { it.id == i } }
+        if (AppBackup.mark(name, open.html) in here || old != null && AppBackup.mark(old, open.html) in here) return@locked false
+        if (full(ctx)) throw Full()
+        // Its own id if it is free: then a shortcut on the home screen and what was saved in it still fit.
+        val id = old?.takeIf { !File(dir(ctx, it), "meta.json").isFile } ?: newId(ctx)
+        dir(ctx, id).deleteRecursively(); dir(ctx, id).mkdirs()
+        all.forEachIndexed { i, v -> write(File(dir(ctx, id), "v${i + 1}.html"), v.html) }
+        write(File(dir(ctx, id), "meta.json"), JSONObject().put("name", name).put("named", o.optBoolean("named")).put("icon", AppCode.icon(open.html)).put("color", AppCode.color(open.html, id))
+            .put("created", o.optLong("created").coerceIn(0, now)).put("used", o.optLong("used").coerceIn(0, now)).put("v", all.indexOf(open) + 1)
+            .put("versions", JSONArray(all.mapIndexed { i, v -> JSONObject().put("n", i + 1).put("note", v.note).put("at", v.at) })).toString())
+        true
+    }
+
     // ---- the request that is being answered, so that it is not lost with the process ----
 
     private fun pendingFile(ctx: Context) = File(root(ctx), "pending.json")

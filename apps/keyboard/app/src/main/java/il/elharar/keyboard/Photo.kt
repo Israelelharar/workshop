@@ -109,7 +109,9 @@ data class PhotoItem(val look: PhotoLook, val x: Float, val y: Float, val s: Flo
         val u = (dx * Math.cos(a) - dy * Math.sin(a)).toFloat(); val v = (dx * Math.sin(a) + dy * Math.cos(a)).toFloat()
         return kotlin.math.abs(u) <= look.w * s / 2 + slack && kotlin.math.abs(v) <= look.h * s / 2 + slack
     }
-    companion object { private var last = 0L; @Synchronized private fun next() = ++last }
+    companion object { private var last = 0L; @Synchronized private fun next() = ++last
+        /** An id that came back from a file is not given again. */
+        @Synchronized fun seen(id: Long) { last = maxOf(last, id) } }
 }
 
 /** A finger line: [pts] = x, y, x, y… in photo points. [hide] = it blurs what is under it. */

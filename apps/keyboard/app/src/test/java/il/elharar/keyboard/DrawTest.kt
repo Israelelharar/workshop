@@ -57,7 +57,7 @@ class DrawTest {
     private fun idle(ms: Long = 60) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
     private fun waitFor(what: String, f: () -> Boolean) { val end = System.currentTimeMillis() + 20_000; while (!f()) { if (System.currentTimeMillis() > end) fail("no $what: " + labels()); Thread.sleep(15); idle(20) } }
     private fun els() = svc.panelForTest().elementsForTest()
-    private fun buttons() = els().flatMap { if (it is PanelEl.Btn) listOf(it) else if (it is PanelEl.Picture) it.side else emptyList() }
+    private fun buttons() = els().flatMap { if (it is PanelEl.Btn) listOf(it) else if (it is PanelEl.Picture) it.side else listOfNotNull((it as? PanelEl.Title)?.btn) }
     private fun labels() = els().joinToString(" | ") { when (it) { is PanelEl.Btn -> it.label; is PanelEl.Title -> "#" + it.text; is PanelEl.Body -> it.text; is PanelEl.Loading -> "~" + it.text; is PanelEl.Picture -> "[" + it.desc + ":" + it.side.joinToString { b -> b.label } + "]"; is PanelEl.Empty -> it.title; else -> it.javaClass.simpleName } }
     private fun tap(label: String) { (buttons().firstOrNull { it.label == label && it.enabled } ?: throw AssertionError("no \"$label\" in " + labels())).action(); idle() }
     private fun picture() = els().firstNotNullOfOrNull { it as? PanelEl.Picture }

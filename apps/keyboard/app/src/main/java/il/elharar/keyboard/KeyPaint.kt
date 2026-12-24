@@ -16,8 +16,11 @@ import android.view.View
 import kotlin.math.max
 import kotlin.math.min
 
-/** The outline of one key, built once per layout: [cap] is the top surface, [rim] its edge, [wall] the whole of a deep key, [base] its fixed foot. */
-class KeyForm(val rect: RectF, val shape: String, dp: Float) {
+/**
+ * The outline of one key, built once per layout: [cap] is the top surface, [rim] its edge, [wall] the whole of a deep key, [base] its
+ * fixed foot. [like] = a key of the same size and shape: its outline is moved here, which is far quicker than making it again.
+ */
+class KeyForm(val rect: RectF, val shape: String, private val dp: Float, like: KeyForm? = null) {
     val cap = Path()
     val rim = Path()
     val wall = Path()
@@ -27,7 +30,16 @@ class KeyForm(val rect: RectF, val shape: String, dp: Float) {
     /** The top surface; labels are centered in it. */
     val top = RectF(rect.left, rect.top, rect.right, rect.bottom - depth)
 
+    fun fits(r: RectF, shape: String, dp: Float) = rect.width() == r.width() && rect.height() == r.height() && this.shape == shape && this.dp == dp
+
     init {
+        if (like != null) {
+            val x = rect.left - like.rect.left; val y = rect.top - like.rect.top
+            like.cap.offset(x, y, cap); like.rim.offset(x, y, rim); if (depth > 0) { like.base.offset(x, y, base); like.wall.offset(x, y, wall) }
+        } else make()
+    }
+
+    private fun make() {
         outline(cap, top, shape, dp)
         val half = 0.5f * dp
         outline(rim, RectF(top.left + half, top.top + half, top.right - half, top.bottom - half), shape, dp)
@@ -171,8 +183,11 @@ class KeyPainter(private val dp: Float) {
         val r = kg.rect; val f = kg.form!!; val role = kg.role; val style = theme.keyStyle!!
         fun paper(paint: (Canvas) -> Unit) = Bitmap.createBitmap((r.width() + 2 * pad).toInt() + 1, (r.height() + 2 * pad).toInt() + 1, Bitmap.Config.ARGB_8888).also { b -> paint(Canvas(b).apply { translate(pad - r.left, pad - r.top) }) }
         return KeySprite(role.kind, KeyMaterials.look(style, role), r.width(), r.height(), paper { shadow(it, f); material.under(it, theme, style, role, f, dp) },
-            paper { material.over(it, theme, style, role, f, dp, false) }, paper { material.over(it, theme, style, role, f, dp, true) })
+            paper { material.over(it, theme, style, role, f, dp, false) }, paper { material.over(it, theme, style, role, f, dp, true) }).also { material.done() }
     }
+
+    /** The keyboard left the screen: only what its [keys] need stays. */
+    internal fun rest(keys: List<KeyGeom>) = KeySprites.rest(look, keys)
 
     /** The resting keys of such a theme. False = they are still being painted, and plain keys in the same colors stand in for them. */
     private fun styledKeys(c: Canvas, keys: List<KeyGeom>, view: View?, fillOf: (Key) -> Int): Boolean {
@@ -188,11 +203,12 @@ class KeyPainter(private val dp: Float) {
     }
 
     /** A key of such a theme in motion: [p] 1 = fully down. [lit] = Shift is on. */
-    fun live(c: Canvas, kg: KeyGeom, fill: Int, p: Float, lit: Boolean) {
+    fun live(c: Canvas, kg: KeyGeom, fill: Int, p: Float, lit: Boolean, keys: List<KeyGeom>, view: View?) {
         val f = kg.form!!; val r = kg.rect; val s = KeySprites.find(look!!, kg); val style = theme.keyStyle!!; val q = if (lit) 1f else p
         c.save(); c.clipRect(r.left - EDGE_X * dp, r.top - EDGE_Y * dp, r.right + EDGE_X * dp, r.bottom + EDGE_Y * dp)
-        if (s == null) { // not painted yet, or no memory
-            material.under(c, theme, style, kg.role, f, dp); c.translate(0f, f.depth * 0.82f * p); material.over(c, theme, style, kg.role, f, dp, q > 0.3f)
+        if (s == null) { // not painted yet, given back while the keyboard was hidden, or no memory
+            if (view != null && Background.on) KeySprites.ready(look!!, keys, view)
+            material.under(c, theme, style, kg.role, f, dp); c.translate(0f, f.depth * 0.82f * p); material.over(c, theme, style, kg.role, f, dp, q > 0.3f); material.done()
         } else {
             val x = r.left - pad; val y = r.top - pad
             c.drawBitmap(s.under, x, y, null); c.translate(0f, f.depth * 0.82f * p); glass(c, f, fill, false)
