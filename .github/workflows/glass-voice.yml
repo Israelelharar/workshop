@@ -29,10 +29,16 @@ jobs:
           n = max(1, min(20, int(os.environ['N']), len(f)))
           print('list=' + json.dumps([{'id': i, 'frames': ','.join(map(str, f[i::n]))} for i in range(n)]))
           P
-      - name: Blender, from its own site, checked. Once for all machines
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kept
+        with: { path: /tmp/b.tar.xz, key: '${{ env.BLENDER }}' }
+      - name: Blender from its own site or an official mirror
+        if: steps.kept.outputs.cache-hit != 'true'
         run: |
-          for i in 1 2 3 4 5; do curl -fsSL -o /tmp/b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz" && break; sleep 20; done
-          echo "$BLENDER_SHA  /tmp/b.tar.xz" | sha256sum -c
+          for m in https://download.blender.org https://ftp.nluug.nl/pub/graphics/blender https://mirrors.dotsrc.org/blender https://mirror.clarkson.edu/blender; do
+            curl -fsSL -o /tmp/b.tar.xz "$m/release/Blender4.5/$BLENDER.tar.xz" && break
+          done
+      - run: echo "$BLENDER_SHA  /tmp/b.tar.xz" | sha256sum -c      # the same file, wherever it came from
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: blender, path: /tmp/b.tar.xz, retention-days: 1, compression-level: 0 }
   draw:
