@@ -9,6 +9,8 @@ class FakeAiServer : AutoCloseable {
     @Volatile var reply = ""
     @Volatile var path = ""; @Volatile var auth = ""; @Volatile var googKey = ""; @Volatile var body = ""
     @Volatile var requests = 0
+    /** The answer to the request after the next one. */
+    @Volatile var later: String? = null
     @Volatile var type = "application/json"
     @Volatile var delayMs = 0L
     val base get() = "http://127.0.0.1:${server.localPort}"
@@ -32,7 +34,7 @@ class FakeAiServer : AutoCloseable {
                     body = String(b, Charsets.UTF_8)
                     requests++
                     if (delayMs > 0) Thread.sleep(delayMs)
-                    val out = reply.toByteArray()
+                    val out = reply.toByteArray(); later?.let { reply = it; later = null }
                     val o = so.getOutputStream()
                     o.write("HTTP/1.1 $status X\r\nContent-Type: $type\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray())
                     o.write(out); o.flush()

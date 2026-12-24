@@ -10,6 +10,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -576,6 +577,19 @@ class ServiceTest {
         start(prefs = { it.saveShortcuts(mapOf("כת" to "רחוב הרצל 1")) })
         type("כת ")
         assertEquals("רחוב הרצל 1 ", text())
+    }
+
+    /** Asked for from a phone: from the signs the globe goes to the Hebrew letters, and then back and forth. */
+    @Test fun fromTheSignsTheGlobeGoesToHebrewAndThenBackAndForth() {
+        start()
+        fun ids(n: Int) = (1..n).map { press(Codes.LANG); kb.layout.id }
+        val he = kb.layout.id; val en = ids(1).single(); assertNotEquals(he, en); press(Codes.LANG)
+        for (from in listOf(he, en)) for (more in listOf(false, true)) {
+            if (kb.layout.id != from) press(Codes.LANG)
+            press(Codes.SYMBOLS); if (more) press(Codes.MORE_SYMBOLS)
+            assertEquals("from $from", listOf(he, en, he, en), ids(4))
+        }
+        assertEquals("nothing is written", "", ic.editable.toString())
     }
 
     @Test fun symbolsPagesAndBack() {

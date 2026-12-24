@@ -149,7 +149,7 @@ class SmallAppsTest {
     // ---------- the whole way ----------
 
     @Test fun fromAWishToAnAppToAChangeAndBack() {
-        srv.reply = stream(page("כוסות מים"))
+        srv.reply = stream(page("כוסות מים")); srv.delayMs = 500 // time to look at "is being built"
         val c = maker(); val a = c.get()
         assertTrue("nothing is sent before the tap", srv.requests == 0)
         a.all().filterIsInstance<EditText>().single().setText("סופר כוסות מים"); a.tap("לבנות")

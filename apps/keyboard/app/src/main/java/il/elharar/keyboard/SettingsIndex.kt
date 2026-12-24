@@ -96,6 +96,7 @@ object SettingsIndex {
         Entry(Cat.AI, "ai_test", "בדיקת חיבור", "עובד לא עובד test בדוק"),
         Entry(Cat.AI, "ai_model", "מודל", "model רשימת מודלים מומלצים כתובת שרת flash haiku sonnet opus"),
         Entry(Cat.AI, "photo_ai", "תמונות כמו צילום", "תמונה צילום google גוגל nano banana gemini יצירת תמונות מדבקה"),
+        Entry(Cat.AI, "answer_lang", "שפת התשובות", "עברית אנגלית english hebrew הסבר סיכום עונה"),
         Entry(Cat.AI, "style", "הסגנון שלי", "ניסוח שכתוב טון כתיבה"),
         Entry(Cat.MINE, "mine", "כפתורים משלי", "קסמים כפתור אישי פעולה prompt ניסוח דוגמאות"),
         Entry(Cat.AI, "translate", "תרגום חי", "שפה אנגלית עברית translate לתרגם"),

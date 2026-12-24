@@ -111,7 +111,7 @@ class EditPhotoTest {
         a.toolForTest("CROP"); click(a.window.decorView, "4:5"); val m = 60f / v.width; val top = .5f - (v.width - 120) * 1.25f / 2 / v.height; drag(v, m + .01f to top + .01f, m + .16f to top + .16f); shot(a, "8_crop"); val s = a.state!!; assertEquals(.8f, s.crop.width() / s.crop.height(), .01f); assertTrue(s.crop.width() < s.w * .95f)
         a.finishPhoto(); idle(); val f = File(app.cacheDir, "images").listFiles()!!.first { it.name.startsWith("edit_") }; val done = android.graphics.BitmapFactory.decodeFile(f.path)
         assertEquals(s.crop.width().toInt(), done.width); save(done, "9_result"); val sheet = ShadowDialog.getLatestDialog(); val dv = sheet.window!!.decorView; assertTrue(views(dv).any { (it as? TextView)?.text == "שלח" })
-        click(dv, "למקלדת"); val w = Works.list(app)[0]; assertEquals(DrawKind.PHOTO, w.kind); assertTrue(Works.photo(app, w.id)!!.length() > 10_000); assertTrue(a.isFinishing)
+        click(dv, "לצ'אט"); val w = Works.list(app)[0]; assertEquals(DrawKind.PHOTO, w.kind); assertTrue(Works.photo(app, w.id)!!.length() > 10_000); assertTrue(a.isFinishing)
         assertTrue("the photo's own data is not carried on", android.media.ExifInterface(f.path).getAttribute(android.media.ExifInterface.TAG_DATETIME) == null)
     }
 
@@ -129,7 +129,7 @@ class EditPhotoTest {
 
     @Test fun inPrivateModeNothingIsKept() {
         Prefs(app).incognito = true; val a = open(); a.finishPhoto(); idle(); val dv = ShadowDialog.getLatestDialog().window!!.decorView
-        assertTrue(views(dv).any { (it as? TextView)?.text == "שלח" }); assertTrue(views(dv).none { (it as? TextView)?.text == "למקלדת" })
+        assertTrue(views(dv).any { (it as? TextView)?.text == "שלח" }); assertTrue(views(dv).none { (it as? TextView)?.text == "לצ'אט" })
         click(dv, "שלח"); val i = shadowOf(app).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!; assertEquals("image/jpeg", i.type); assertTrue(i.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0); assertTrue(Works.list(app).isEmpty())
     }
 
@@ -155,6 +155,49 @@ class EditPhotoTest {
         val img = JSONObject(server.body).getJSONArray("messages").getJSONObject(0).getJSONArray("content").getJSONObject(0).getJSONObject("source"); val sent = android.util.Base64.decode(img.getString("data"), 0); val b = android.graphics.BitmapFactory.decodeByteArray(sent, 0, sent.size)
         assertEquals(1024, maxOf(b.width, b.height)); save(a.photo!!.render(s, 1000), "a4_result")
         click(a.window.decorView, "ביטול הצעד האחרון"); assertTrue("one undo takes all of it back", a.state!!.items.isEmpty() && a.state!!.filter == "none")
+    }
+
+    private fun newSticker(a: EditActivity, t: String): View { a.canvasForTest().selected = null; a.toolForTest("STICKERS"); click(a.window.decorView, "מדבקה חדשה"); val dv = ShadowDialog.getLatestDialog().window!!.decorView; views(dv).filterIsInstance<EditText>().first().setText(t); return dv }
+
+    /** Reported from a phone: the emoji looked gray, and the line below them looked like a field but nothing could be written there. */
+    @Test @Config(qualifiers = "+night") fun emojiAreInFullColorAndAnythingCanBeWritten() {
+        val a = open(); a.toolForTest("STICKERS"); shot(a, "s1_stickers")
+        val l = views(a.window.decorView).filterIsInstance<TextView>().filter { it.contentDescription?.startsWith("הוספת ") == true }; assertTrue(l.size > 20)
+        for (t in l) assertEquals("${t.text} is see-through", 255, Color.alpha(t.currentTextColor))
+        click(newSticker(a, "🦔"), "הוספה"); assertTrue((a.state!!.items.last().look as PhotoLook.Words).emoji)
+        click(newSticker(a, "שלום 😀"), "הוספה"); val w = a.state!!.items.last().look as PhotoLook.Words; assertFalse("words without the AI are written", w.emoji); assertEquals("שלום 😀", w.text)
+        assertEquals("nothing went out", 0, server.requests)
+        a.canvasForTest().selected = null; a.toolForTest("STICKERS"); assertTrue(views(a.window.decorView).none { (it as? TextView)?.text?.contains("יופיעו כאן") == true })
+    }
+
+    @Test @Config(qualifiers = "+night") fun wordsBecomeAStickerOnThePhoto() {
+        Prefs(app).apply { aiEnabled = true; aiProvider = AiProvider.CLAUDE }
+        val a = open(); a.ai = AiClient(Prefs(app), SecureStore(app)).apply { claudeBase = server.base; testKey = "test" }
+        server.reply = JSONObject().put("stop_reason", "end_turn").put("content", org.json.JSONArray().put(JSONObject().put("type", "text").put("text", "<svg viewBox=\"0 0 512 512\"><circle cx=\"256\" cy=\"256\" r=\"180\" fill=\"#ff9900\"/></svg>"))).toString()
+        val dv = newSticker(a, "כדור כתום"); assertEquals(0, server.requests); click(dv, "הוספה")
+        val end = System.currentTimeMillis() + 10_000; while (a.state!!.items.isEmpty() && System.currentTimeMillis() < end) { Thread.sleep(20); idle(20) }
+        assertTrue(a.state!!.items.single().look is PhotoLook.Art); assertEquals(1, server.requests); assertFalse("the photo stays here", server.body.contains("\"image\"")); assertTrue(server.body.contains("כדור כתום"))
+        val k = Works.list(app); assertEquals("כדור כתום", k.first().title); a.canvasForTest().selected = null; a.toolForTest("STICKERS"); idle(200); a.toolForTest("STICKERS"); shot(a, "s2_own")
+        val rows = views(a.window.decorView).filterIsInstance<ViewGroup>().first { it.contentDescription == "מדבקה חדשה" }; val r = android.graphics.Rect(); assertTrue(rows.getGlobalVisibleRect(r)); assertEquals("whole", rows.height, r.height())
+        for (i in Works.list(app)) Works.delete(app, i.id)
+    }
+
+    /** Reported from a phone: "to the keyboard" only said where the picture is. */
+    @Test fun aKeyboardIsMadeOfThePictureAndCanBeTakenBack() {
+        val p = Prefs(app); p.themeId = Themes.available(app).first { it.art != null }.id; val world = p.themeId; p.accentColor = 0
+        val a = open(); a.finishPhoto(); idle(); var dv = ShadowDialog.getLatestDialog().window!!.decorView
+        fun pic(v: View, n: String) { val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); save(b, n) }
+        pic(dv, "w1_finish"); click(dv, "לעשות ממנה מקלדת"); idle(200)
+        assertTrue(p.bgImageOn); assertTrue(BgImage.exists(app)); assertEquals("plain keys over the photo", Themes.DEFAULT_ID, p.themeId); assertNotEquals("a color of the picture", 0, p.accentColor)
+        val d = ShadowDialog.getLatestDialog(); dv = d.window!!.decorView; assertTrue(views(dv).any { (it as? TextView)?.text == "זאת המקלדת החדשה שלך" }); assertTrue("ready to type", views(dv).filterIsInstance<EditText>().single().isFocused)
+        assertFalse("the editor is still there", a.isFinishing); pic(dv, "w2_worn")
+        click(dv, "להחזיר את הקודמת"); assertFalse(p.bgImageOn); assertFalse(BgImage.exists(app)); assertEquals(world, p.themeId); assertEquals(0, p.accentColor)
+        // Over an older photo: that one comes back.
+        BgImage.file(app).writeBytes(byteArrayOf(1, 2, 3)); p.bgImageOn = true
+        a.finishPhoto(); idle(); click(ShadowDialog.getLatestDialog().window!!.decorView, "לעשות ממנה מקלדת"); idle(200); assertTrue(BgImage.file(app).length() > 1000)
+        click(ShadowDialog.getLatestDialog().window!!.decorView, "להחזיר את הקודמת"); assertEquals(3L, BgImage.file(app).length()); assertTrue(p.bgImageOn)
+        a.finishPhoto(); idle(); click(ShadowDialog.getLatestDialog().window!!.decorView, "לעשות ממנה מקלדת"); idle(200); click(ShadowDialog.getLatestDialog().window!!.decorView, "מעולה"); assertTrue(a.isFinishing); assertTrue(p.bgImageOn)
+        assertTrue("a world is not hidden behind the photo", BgImage.giveWay(app, p, world)); assertFalse(p.bgImageOn); assertTrue("and the photo is kept", BgImage.exists(app)); BgImage.clear(app)
     }
 
     @Test fun plansFromOutsideAreChecked() {

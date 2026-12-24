@@ -276,6 +276,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     internal fun fontSendOnForTest() = fontSendOn
     internal fun showContentForTest(name: String) = showContent(Content.valueOf(name))
     internal fun undoForTest() = doUndo()
+    internal fun contentForTest() = contentMode.name
     internal fun userDictForTest() = userDict
     internal fun aiForTest() = ai
     internal fun toggleTranslateForTest() = toggleTranslate()
@@ -539,6 +540,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         refreshLatestShot(); watchShots(true)
         if (fresh) leftovers()
         refreshStrip()
+        if (fresh && !sensitive && fieldKind == FieldKind.TEXT) Works.takeNext()?.let { id -> features.firstNotNullOfOrNull { it as? DrawFeature }?.openSaved(id) }
         startWantedMic(info)
         feel.show()
     }
@@ -756,11 +758,12 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     /** True in password / email / URL fields, which open in English. */
     private var englishField = false
 
+    /** Between the letters: Hebrew, English, Hebrew. From the signs or the numbers always to the Hebrew letters. */
     private fun switchLang() {
-        lang = if (lang == "he") "en" else "he"
+        lang = if (page != Page.ALPHA || lang != "he") "he" else "en"
         if (!englishField) prefs.lastLang = lang
         kb.shiftState = 0
-        if (page == Page.NUMPAD || page == Page.PHONE) page = Page.ALPHA
+        page = Page.ALPHA
         kb.layout = buildLayout()
         updateAutoCap()
         refreshStrip()
@@ -1993,7 +1996,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             tile("שלח ב${theme.name}", "image", accent = true) { sendAsImage(clearAfter = true) }
             tile("פס ${theme.name}", "send", on = fontSendOn) { fontSendOn = !fontSendOn; showContent(Content.KEYS) }
         }
-        tile("ניקוד", "niqqud") { niqqudBar = true; if (lang != "he") switchLang(); showContent(Content.KEYS) }
+        tile("ניקוד", "niqqud") { niqqudBar = true; if (lang != "he" || page != Page.ALPHA) switchLang(); showContent(Content.KEYS) }
         val now = System.currentTimeMillis()
         val greg = java.text.SimpleDateFormat("d.M.yyyy", java.util.Locale.ROOT).format(java.util.Date(now))
         val heb = try { HebrewDate.of(now) } catch (_: Exception) { null }
@@ -2559,7 +2562,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         override fun copyPicture(s: Shot, done: (java.io.File?) -> Unit) { if (sensitive) return; val src = shots; runIo { val f = Screenshots.copyForSending(this@MyKeyboardService, src, s); main.post { done(f) } } }
         override fun useTheme(id: String?) {
             // At night the night theme is the one on the screen, so it is the one that changes.
-            if (id != null) { if (prefs.nightThemeId.isNotEmpty() && Themes.isNight(context)) prefs.nightThemeId = id else prefs.themeId = id }
+            if (id != null) { if (prefs.nightThemeId.isNotEmpty() && Themes.isNight(context)) prefs.nightThemeId = id else prefs.themeId = id; if (BgImage.giveWay(context, prefs, id)) toast(BgImage.GAVE_WAY) }
             applySettings(); rebuildPanel(); refreshStrip()
         }
     }

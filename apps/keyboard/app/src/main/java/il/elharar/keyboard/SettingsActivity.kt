@@ -236,7 +236,7 @@ class SettingsActivity : Activity() {
     /** The theme being shown and changed: day or night, by [nightSlot]. */
     fun themeId() = if (nightSlot && prefs.nightThemeId.isNotEmpty()) prefs.nightThemeId else prefs.themeId
     fun theme(): KbTheme = Themes.withAccent(Themes.byId(this, themeId()), prefs.accentColor).let { if (prefs.contrast) Themes.strong(it) else it }
-    fun pickTheme(id: String) { if (nightSlot) prefs.nightThemeId = id else prefs.themeId = id }
+    fun pickTheme(id: String) { if (nightSlot) prefs.nightThemeId = id else prefs.themeId = id; if (BgImage.giveWay(this, prefs, id)) toast(BgImage.GAVE_WAY) }
     fun photo(): Bitmap? = if (prefs.bgImageOn && !prefs.contrast) picture() else null
     /** The saved photo, also while it is switched off. Read in the background the first time; the screen then shows it. */
     fun picture(): Bitmap? = BgImage.ready(this) { if (!isDestroyed) screen.returned() }
@@ -290,7 +290,7 @@ class SettingsActivity : Activity() {
                 runOnUiThread {
                     if (ok) {
                         prefs.bgImageOn = true
-                        prefs.sp.edit().putLong("bg_version", System.nanoTime()).apply() // tells an open keyboard to reload
+                        BgImage.changed(prefs)
                         toast("התמונה נשמרה")
                     } else toast("לא הצלחתי לקרוא את התמונה")
                     savingBg = false

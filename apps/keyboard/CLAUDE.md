@@ -3,7 +3,7 @@
 A personal Android keyboard. Read this before working on it, and keep the decisions log.
 
 ## Basics
-- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.1.0 (versionCode 35)
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.1.1 (versionCode 36)
 - **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
 - **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
 
@@ -20,7 +20,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 ## Build and test
 Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
-./gradlew testDebugUnitTest       # 692 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
+./gradlew testDebugUnitTest       # 698 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
 ```
 In the cloud: workflow `keyboard-apk` (tests and APK).
@@ -64,3 +64,6 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 - 2026-12-24 (5.1.0): the backup is a file with the small apps and invented themes. Restoring only adds. What was typed inside the small apps and the saved pictures are not in it, and the screen says so.
 - 2026-12-24 (5.1.0): the keys keep their pictures while a panel is open, and everything of other themes is released when the keyboard hides. `LightTouchTest` counts paints and pictures, so a slower reopening fails a test.
 - 2026-12-24 (5.1.0): prompts for drawings and small apps were tried on a Haiku model before the release. After changing `DrawPrompts` or `AppPrompt`, look at real answers again, not only at the tests.
+- 2026-12-24 (5.1.1): what the AI says to the user is in the language of the setting (Hebrew by default); what is written for others keeps its own. `Ask.ANSWER` stands at the end of the instructions, because in the middle a model overlooked it.
+- 2026-12-24 (5.1.1): a finished picture leads straight to what was asked: a keyboard made of it that opens at once, or the chat with the picture open. No "it is saved somewhere".
+- 2026-12-24 (5.1.1): on the pages of signs the globe goes to the Hebrew letters; on the letters it switches between the two languages.

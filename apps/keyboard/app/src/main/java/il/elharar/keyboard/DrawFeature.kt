@@ -164,8 +164,7 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
 
     /** From the answer to a finished picture; null = nothing that can be shown. */
     private fun finish(w: Wish, text: String): Version? {
-        var src = text.substring(text.indexOf("<svg").also { if (it < 0) return null }).let { val e = it.lastIndexOf("</svg>"); if (e > 0) it.substring(0, e + 6) else it }
-        if (w.kind.cut) src = StickerArt.withoutBackdrop(src)
+        var src = StickerArt.fromAnswer(text, w.kind.cut) ?: return null
         if (w.words.isNotEmpty() && w.base == null) src = withWords(src, w.words)
         val svg = Svg.parse(src) ?: return null; val art = StickerArt.finished(ctx, w.kind, svg)
         return if (StickerArt.blank(art)) null else Version(src, art)
@@ -273,6 +272,9 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
         opened = w; kind = w.kind; versions.clear(); versions += v; at = 0; stage = Stage.SHOW; host.refresh(this)
     }
 
+    /** The picture that was just edited, ready to be sent. */
+    fun openSaved(id: String) = later({ Works.list(ctx).firstOrNull { it.id == id } }) { w -> works = null; if (w != null) { stage = Stage.WORKS; host.open(this); open(w) } }
+
     private fun deletePanel(): List<PanelEl> {
         val w = toDelete ?: return worksPanel()
         return listOf(PanelEl.Title("למחוק את היצירה הזאת?", "trash"), PanelEl.Picture(thumbs[w.id], w.title, checker = w.kind.cut, maxH = 0.7f),
@@ -290,7 +292,7 @@ class DrawFeature(h: KeyboardHost) : Feature(h) {
         l += PanelEl.Title("עריכת תמונה", "brush")
         for ((s, b) in pics) l += PanelEl.Thumb(b, "עריכת תמונה אחרונה", "עריכה") { host.copyPicture(s) { f -> if (f == null) host.toast("לא הצלחתי לקרוא את התמונה") else edit(f) } }
         l += PanelEl.Btn("בחר תמונה מהגלריה", "image", BarStyle.CHIP_ACCENT, full = true) { edit(null) }
-        l += PanelEl.Body("מסננים, חיתוך, טשטוש פרטים, ציור, טקסט ומדבקות. הכול קורה במכשיר. בסוף אפשר לשלוח, או להעביר ל\"היצירות שלי\" כאן במקלדת.", tone = PanelEl.Tone.NOTE)
+        l += PanelEl.Body("מסננים, חיתוך, טשטוש פרטים, ציור, טקסט ומדבקות. הכול קורה במכשיר. בסוף אפשר לשלוח, לחזור איתה לצ'אט, או לעשות ממנה מקלדת.", tone = PanelEl.Tone.NOTE)
         return l
     }
 

@@ -92,7 +92,7 @@ class EditDraftTest {
 
     @Test fun finishedOrDroppedWorkLeavesNothingBehind() {
         var a = edit(photo("pic_1.jpg")); draw(a); assertNotNull(EditDraft.waiting(app)); click(a.root(), "סגירה"); click(sheet()!!, "לצאת"); assertTrue(a.isFinishing); assertFalse(EditDraft.dir(app).exists())
-        a = edit(photo("pic_1.jpg")); draw(a); a.finishPhoto(); idle(); assertNotNull("not given anywhere yet", EditDraft.waiting(app)); click(sheet()!!, "למקלדת"); assertTrue(a.isFinishing); assertFalse(EditDraft.dir(app).exists())
+        a = edit(photo("pic_1.jpg")); draw(a); a.finishPhoto(); idle(); assertNotNull("not given anywhere yet", EditDraft.waiting(app)); click(sheet()!!, "לצ'אט"); assertTrue(a.isFinishing); assertFalse(EditDraft.dir(app).exists())
         a = edit(photo("pic_1.jpg")); assertNull("a picture that was only looked at is not kept", EditDraft.waiting(app)); assertFalse(EditDraft.dir(app).exists())
     }
 

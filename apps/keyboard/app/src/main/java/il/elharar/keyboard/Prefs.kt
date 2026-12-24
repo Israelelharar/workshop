@@ -131,6 +131,8 @@ class Prefs(context: Context) {
     var openaiBaseUrl get() = s("openai_base", "https://api.groq.com/openai/v1"); set(v) = sp.edit().putString("openai_base", v).apply()
     var openaiModel get() = s("openai_model", AiModels.GROQ[0].id); set(v) = sp.edit().putString("openai_model", v).apply()
     var styleProfile get() = s("style_profile", ""); set(v) = sp.edit().putString("style_profile", v).apply()
+    /** The language the AI speaks to the user in: "he" or "en". Texts that are rewritten, and replies to others, keep their own. */
+    var answerLang get() = s("answer_lang", "he"); set(v) = sp.edit().putString("answer_lang", v).apply()
     var translateTarget get() = s("translate_target", "en"); set(v) = sp.edit().putString("translate_target", v).apply()
     /** Provider name for which the live-translate disclosure was accepted; empty = never. */
     var translateDisclosureFor get() = s("translate_ok_for", ""); set(v) = sp.edit().putString("translate_ok_for", v).apply()

@@ -3,6 +3,7 @@ package il.elharar.keyboard
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -56,10 +57,10 @@ class EditActivity : Activity(), EditView.Host {
         var offer = false
         var typing: Typing? = null
         /** Texts that were not used: a sheet closed by a tap beside it, a request that failed. */
-        var words = ""; var wish = ""
+        var words = ""; var wish = ""; var draw = ""
     }
-    /** What is being written in a sheet: on the photo ([ai] false; [item] = what is changed), or a wish for the AI. */
-    private class Typing(val ai: Boolean, val item: Long?, var text: String)
+    /** What is being written in a sheet: on the photo ([ai] false; [item] = what is changed), a wish for the AI, or a new [sticker]. */
+    private class Typing(val ai: Boolean, val item: Long?, var text: String, val sticker: Boolean = false)
     private lateinit var ses: Session
     private lateinit var ui: Ui
     private lateinit var prefs: Prefs
@@ -88,7 +89,7 @@ class EditActivity : Activity(), EditView.Host {
         ses = kept ?: Session(); ses.owner = this
         build()
         if (kept != null) { if (!ses.offer) typeOn() else if (ses.busy == null) offer(); return }
-        b?.getString(TEXT)?.let { ses.typing = Typing(b.getBoolean(AI), b.getLong(ITEM).takeIf { it > 0 }, it) }
+        b?.getString(TEXT)?.let { ses.typing = Typing(b.getBoolean(AI), b.getLong(ITEM).takeIf { it > 0 }, it, b.getBoolean(STICKER)) }
         val left = EditDraft.waiting(this)
         when {
             // The phone closed the app in the background, and the user came back to it: straight to where he was.
@@ -132,17 +133,17 @@ class EditActivity : Activity(), EditView.Host {
     // ---------------- sheets with a text ----------------
 
     /** What is written in [e] outlives turning the phone. A tap beside the sheet closes it, but the text waits for the next time. */
-    private fun Sheet.typed(e: EditText, ai: Boolean, item: Long?) = apply {
-        val t = Typing(ai, item, e.text.toString()); ses.typing = t; sheet = this
+    private fun Sheet.typed(e: EditText, ai: Boolean, item: Long?, sticker: Boolean = false) = apply {
+        val t = Typing(ai, item, e.text.toString(), sticker); ses.typing = t; sheet = this
         e.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) { t.text = s.toString() }
         })
-        setOnCancelListener { if (ai) ses.wish = t.text else if (item == null) ses.words = t.text }
+        setOnCancelListener { if (sticker) ses.draw = t.text else if (ai) ses.wish = t.text else if (item == null) ses.words = t.text }
         setOnDismissListener { if (ses.typing === t) ses.typing = null; if (sheet === this) sheet = null }
     }
-    private fun typeOn() { val t = ses.typing ?: return; if (ses.now == null || sheet?.isShowing == true) return; if (t.ai) askAi(t.text) else askWords(t.item?.let { ses.now?.item(it) }, t.text) }
+    private fun typeOn() { val t = ses.typing ?: return; if (ses.now == null || sheet?.isShowing == true) return; if (t.sticker) askSticker(t.text) else if (t.ai) askAi(t.text) else askWords(t.item?.let { ses.now?.item(it) }, t.text) }
     /** Only a plain name of a file of ours. */
     private fun given(i: Intent) = i.getStringExtra(FILE)?.takeIf { Regex("[A-Za-z0-9_.-]+").matches(it) }?.let { File(File(cacheDir, "images"), it) }?.takeIf { it.isFile }?.let { Uri.fromFile(it) }
 
@@ -160,7 +161,7 @@ class EditActivity : Activity(), EditView.Host {
     @Deprecated("plain Activity API") override fun onRetainNonConfigurationInstance(): Any = ses
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); (ses.from ?: given(intent))?.let { out.putString(FROM, it.toString()) }; out.putBoolean(CHANGED, ses.steps.size > 1)
         if (!ses.secret) out.putString(DRAFT, ses.draft?.id)
-        val t = ses.typing; if (t != null && !prefs.incognito) { out.putString(TEXT, t.text.take(2000)); out.putBoolean(AI, t.ai); out.putLong(ITEM, t.item ?: 0) } }
+        val t = ses.typing; if (t != null && !prefs.incognito) { out.putString(TEXT, t.text.take(2000)); out.putBoolean(AI, t.ai); out.putBoolean(STICKER, t.sticker); out.putLong(ITEM, t.item ?: 0) } }
     override fun onDestroy() { super.onDestroy(); if (ses.owner === this) ses.owner = null; if (isFinishing) ses.ask?.cancel(); sheet?.let { it.setOnDismissListener(null); it.dismiss() } }
     @Deprecated("plain Activity API") override fun onBackPressed() = leave()
 
@@ -226,7 +227,7 @@ class EditActivity : Activity(), EditView.Host {
         val each = maxOf(ui.dp(42), ((if (land) 0.5f else 1f) * resources.displayMetrics.widthPixels - ui.dp(24)).toInt() / Tool.values().size)
         for (t in Tool.values()) tabs.addView(ToolTab(ui, t.label, t.icon) { if (ses.photo != null) { ses.tool = t; canvas.selected = null; refresh() } }.apply { tag = t }, LinearLayout.LayoutParams(each, ui.dp(60)))
         strip = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(tabs.apply { gravity = Gravity.CENTER; setPadding(ui.dp(4), 0, ui.dp(4), 0) }) }
-        val tools = ui.column().apply { background = ui.round(ui.card, 24f); addView(options, LinearLayout.LayoutParams(-1, if (land) 0 else ui.dp(172), if (land) 1f else 0f)); addView(strip, LinearLayout.LayoutParams(-1, -2)) }
+        val tools = ui.column().apply { background = ui.round(ui.card, 24f); addView(options, LinearLayout.LayoutParams(-1, if (land) 0 else ui.dp(184), if (land) 1f else 0f)); addView(strip, LinearLayout.LayoutParams(-1, -2)) }
         val all = if (land) ui.row() else ui.column()
         if (land) {
             all.addView(canvas, LinearLayout.LayoutParams(0, -1, 1f))
@@ -377,12 +378,59 @@ class EditActivity : Activity(), EditView.Host {
             val c = applicationContext; ses.stickers = emptyList()
             later(null, { Works.list(c).filter { it.kind.cut }.take(24).mapNotNull { w -> Works.thumb(c, w.id)?.let { w.id to it } } }) { l -> ses.stickers = l ?: emptyList(); if (ses.tool == Tool.STICKERS && canvas.selected == null) refresh() }
         }
-        val emoji = EMOJI.map { e -> TextView(this).apply { text = e; textSize = 30f; gravity = Gravity.CENTER; includeFontPadding = false; contentDescription = "הוספת $e"; background = ui.ripple(null, 16f); setOnClickListener { add(PhotoLook.Words(this@EditActivity, e, "", Color.BLACK, 2, emoji = true), 0.24f) }; layoutParams = LinearLayout.LayoutParams(ui.dp(52), ui.dp(56)) } }.toTypedArray<View>()
+        val emoji = EMOJI.map { e -> TextView(this).apply { text = e; textSize = 30f; setTextColor(ui.text); /* the default color is half see-through, and so were the emoji */ gravity = Gravity.CENTER; includeFontPadding = false; contentDescription = "הוספת $e"; background = ui.ripple(null, 16f); setOnClickListener { add(PhotoLook.Words(this@EditActivity, e, "", Color.BLACK, 2, emoji = true), 0.24f) }; layoutParams = LinearLayout.LayoutParams(ui.dp(52), ui.dp(56)) } }.toTypedArray<View>()
         val own = mine.orEmpty().map { (id, b) -> PictureCell(ui, b, "מדבקה שלי") {
             val c = applicationContext
             later("מוסיף…", { Works.svg(c, id)?.let { Svg.parse(it) }?.let { StickerArt.sticker(it, StickerArt.font(c)) } }) { art -> if (art == null) toast("המדבקה לא נמצאה") else add(PhotoLook.Art(art, "מדבקה"), 0.42f) }
         } }.toTypedArray<View>()
-        return if (own.isEmpty()) col(lane(*emoji, gap = 0), note("גם המדבקות שתצייר במקלדת יופיעו כאן.")) else col(lane(*own, gap = 4), lane(*emoji, gap = 0)).apply { (getChildAt(1).layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(2) }
+        // Looks like the field it opens.
+        val box = ui.row().apply {
+            background = ui.ripple(ui.round(ui.field, 16f), 16f); minimumHeight = ui.dp(48); setPaddingRelative(ui.dp(14), 0, ui.dp(14), 0); gravity = Gravity.CENTER_VERTICAL
+            addView(IconView(context, "brush", ui.accent, ui.dp(20)), LinearLayout.LayoutParams(ui.dp(20), ui.dp(20)))
+            addView(ui.text(if (client().isReady()) "מה לצייר? או כל אימוג'י" else "כל אימוג'י או מילה", 15.5f, ui.sub).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(10) })
+            contentDescription = "מדבקה חדשה"; setOnClickListener { askSticker() }; Ui.asButton(this)
+        }
+        val hold = FrameLayout(this).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0); addView(box, FrameLayout.LayoutParams(-1, -2)) }
+        return if (own.isEmpty()) col(lane(*emoji, gap = 0), hold).apply { (getChildAt(1).layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(14) }
+            else col(lane(*own, gap = 4), lane(*emoji, gap = 0), hold).apply { for (k in 1..2) (getChildAt(k).layoutParams as LinearLayout.LayoutParams).topMargin = ui.dp(2) }
+    }
+
+    /** Any emoji goes on the photo at once; words are drawn by the AI if it is on, and are written on the photo if it isn't. */
+    private fun askSticker(start: String = ses.draw) {
+        val ready = client().isReady()
+        val e = ui.edit(if (ready) "למשל: חתול עם כובע מסיבה" else "אימוג'י או מילה", start, multi = true).also { it.setSelection(it.text.length) }; ses.draw = ""
+        Sheet(ui, "מדבקה חדשה", if (ready) "כותבים מה לצייר, ו-\u2068${who()}\u2069 מצייר מדבקה. התמונה עצמה לא נשלחת. אימוג'י נכנס מיד." else "אימוג'י או מילה נכנסים מיד לתמונה. כדי לצייר מדבקות ממילים מחברים בינה מלאכותית בהגדרות.").add(e)
+            .button("הוספה", Ui.Kind.PRIMARY) {
+                val t = e.text.toString().trim().take(400)
+                when {
+                    t.isEmpty() -> return@button false
+                    onlySigns(t) -> add(PhotoLook.Words(this, t.take(24).let { if (it.last().isHighSurrogate()) it.dropLast(1) else it }, "", Color.BLACK, 2, emoji = true), 0.24f)
+                    ready -> drawSticker(t)
+                    else -> add(PhotoLook.Words(this, t.take(200), "", -1, 0), 0.6f)
+                }
+                true
+            }.button("ביטול").typed(e, false, null, sticker = true).show(); e.requestFocus()
+    }
+    /** Emoji (or signs) without a letter. A digit counts as a letter, except in 1️⃣. */
+    private fun onlySigns(t: String) = t.codePoints().noneMatch { Character.isLetter(it) } && (t.none { it.isDigit() } || '\u20E3' in t) && t.codePoints().anyMatch { it >= 0x203C }
+
+    internal fun drawSticker(wish: String) {
+        val se = ses
+        val a = AiAsk(DrawPrompts.system(DrawKind.STICKER, DrawStyle.of(prefs.drawStyle)), DrawPrompts.ask(DrawKind.STICKER, wish), depth = 1, maxTokens = 24_000, progress = { })
+        se.draw = wish // until there is a result
+        se.ask = a; se.busy = "\u200F${who()} מצייר…\nבדרך כלל 10 עד 30 שניות"; showBusy()
+        client().make(a, { se.ask === a && prefs.aiEnabled }) { out, err ->
+            if (se.ask !== a) return@make
+            val o = se.owner ?: return@make
+            if (out == null) { se.ask = null; se.busy = null; o.showBusy(); o.toast(err ?: "לא התקבלה תשובה"); return@make }
+            val c = o.applicationContext; val keep = !o.prefs.incognito && !se.secret
+            o.later("מדביק…", { StickerArt.fromAnswer(out, true)?.let { s -> Svg.parse(s)?.let { StickerArt.sticker(it, StickerArt.font(c)) }?.takeIf { !StickerArt.blank(it) }?.also { b -> if (keep) Works.add(c, DrawKind.STICKER, wish, b, s) } } }) { b ->
+                if (ses.ask !== a) return@later // "cancel" at the last moment
+                ses.ask = null
+                if (b == null) { toast("הציור לא יצא הפעם. כדאי לנסות שוב במילים אחרות"); return@later }
+                ses.draw = ""; if (keep) ses.stickers = null; add(PhotoLook.Art(b, "מדבקה"), 0.42f)
+            }
+        }
     }
 
     // ---------------- with AI ----------------
@@ -408,7 +456,7 @@ class EditActivity : Activity(), EditView.Host {
         val ph = ses.photo ?: return; val s = ses.now ?: return; val se = ses; se.wish = wish // until there is a result
         later("מכין עותק קטן…", { ph.render(s, 1024, looks = false).let { b -> Triple(ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray(), b.width, b.height) } }) { r ->
             if (r == null) { toast("לא הצלחתי להכין את התמונה"); return@later }
-            val a = AiAsk(PhotoPlan.prompt(r.second, r.third), "The wish: $wish", images = listOf(r.first), depth = 1, maxTokens = 12_000, progress = { })
+            val a = AiAsk(PhotoPlan.prompt(r.second, r.third, prefs.answerLang), "The wish: $wish", images = listOf(r.first), depth = 1, maxTokens = 12_000, progress = { })
             se.ask = a; se.busy = "\u200F${who()} מסתכל על התמונה…\nבדרך כלל 10 עד 20 שניות"; showBusy()
             client().make(a, { se.ask === a && prefs.aiEnabled }) { out, err ->
                 if (se.ask !== a) return@make
@@ -440,14 +488,28 @@ class EditActivity : Activity(), EditView.Host {
             refresh()
             if (r == null) { toast("לא הצלחתי לשמור את התמונה"); return@later }
             val (f, b) = r; val saves = !prefs.incognito
-            Sheet(ui, "התמונה מוכנה", if (saves) "\"למקלדת\": התמונה תחכה ראשונה ב\"היצירות שלי\", ואפשר לשלוח אותה משם בתוך השיחה." else "במצב פרטי התמונה לא נשמרת במקלדת, אבל אפשר לשלוח אותה.")
-                .add(PictureCell(ui, b, "התמונה המוכנה", 170, whole = true)).button("שלח", Ui.Kind.PRIMARY) { share(f); false }.apply { if (saves) button("למקלדת") { toKeyboard(f, b); true } }.show()
+            val s = Sheet(ui, "התמונה מוכנה", if (saves) "\"לצ'אט\": חוזרים לשיחה, והמקלדת נפתחת עם התמונה, מוכנה לשליחה." else "במצב פרטי התמונה לא נשמרת במקלדת, אבל אפשר לשלוח אותה.")
+            s.add(PictureCell(ui, b, "התמונה המוכנה", 170, whole = true)).add(ui.button("לעשות ממנה מקלדת", icon = "palette") { s.dismiss(); wear(f, b) })
+                .button("שלח", Ui.Kind.PRIMARY) { share(f); false }.apply { if (saves) button("לצ'אט") { toChat(f, b); true } }.show()
         }
     }
 
-    internal fun toKeyboard(f: File, b: Bitmap) {
+    /** The picture becomes the look of the keyboard, and the keyboard opens at once to show it. */
+    private fun wear(f: File, b: Bitmap) {
         val c = applicationContext
-        later("שומר…", { Works.add(c, DrawKind.PHOTO, "תמונה ערוכה", b, photo = f) }) { w -> if (w == null) toast("לא הצלחתי לשמור") else { toast("התמונה מחכה במקלדת: כלים › היצירות שלי"); close() } }
+        later("מכין את המקלדת…", { BgImage.wear(c, prefs, f, StickerArt.mainColor(b)) }) { ok ->
+            if (ok != true) { toast("לא הצלחתי להכין את המקלדת"); return@later }
+            val e = ui.edit("כותבים כאן כדי לנסות", "")
+            Sheet(ui, "זאת המקלדת החדשה שלך", if (prefs.contrast) "הניגודיות הגבוהה דלוקה, ולכן התמונה לא מוצגת. מכבים אותה בהגדרות, בנגישות." else null).add(e)
+                .button("מעולה", Ui.Kind.PRIMARY) { close(); true }.button("להחזיר את הקודמת") { BgImage.takeOff(c, prefs); true }
+                .also { sheet = it; it.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE) }.show()
+            e.requestFocus(); e.post { (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(e, 0) }
+        }
+    }
+
+    internal fun toChat(f: File, b: Bitmap) {
+        val c = applicationContext
+        later("שומר…", { Works.add(c, DrawKind.PHOTO, "תמונה ערוכה", b, photo = f) }) { w -> if (w == null) toast("לא הצלחתי לשמור") else { Works.openNext(w.id); close() } }
     }
 
     private fun share(f: File) {
@@ -467,7 +529,7 @@ class EditActivity : Activity(), EditView.Host {
         const val FILE = "file"
         private const val PICK = 31
         private const val FROM = "from"; private const val CHANGED = "changed"; private const val DRAFT = "draft"
-        private const val TEXT = "text"; private const val AI = "ai"; private const val ITEM = "item"
+        private const val TEXT = "text"; private const val AI = "ai"; private const val ITEM = "item"; private const val STICKER = "sticker"
         private const val LOST = "הטלפון סגר את העריכה באמצע, והשינויים לא נשמרו"
         /** Tests: no background threads. */
         internal var inline = false

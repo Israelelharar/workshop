@@ -22,8 +22,8 @@ object Spells {
         help("points", "נקודות עיקריות", "📌", "Give the main points of the text as three to six short lines, the most important first. Each line starts with \"• \" and holds one point."),
         help("tasks", "רשימת משימות", "✅", "Take out of the text everything that somebody has to do, as a list. Each line starts with \"☐ \" and a verb, with who and by when if the text says so. Add no tasks of your own. If there is nothing to do in it, say so in one short sentence."),
         Spell("tone", "איך זה נשמע?", "🌡️", "איזו הודעה לבדוק?", { Ask.rework("The user is about to send the text and wants to know how it will sound to the one who reads it. Be honest and kind. Answer exactly in this form:\n" +
-            "### one emoji and the tone in two to four words\none or two short sentences, spoken to the user: how it may be taken, and which words cause that\n" +
-            "### better\nthe text itself, with the least change that makes it land well\n" +
+            "### one emoji and the tone in two to four words\none or two short sentences, spoken to the user: how it may be taken, and which words cause that. This part is in %ME%\n" +
+            "### better\nthe text itself, in its own language, with the least change that makes it land well\n" +
             "If it already sounds right, say so and leave out the part \"### better\".", plain = false) }, Shape.TONE, labels = listOf("✍️" to "נוסח מוצע")),
         help("emoji", "להוסיף אימוג'ים", "😊", "Add fitting emoji to the text, one or two for a sentence, at the places where they help. Change no word.", Job.Use.REPLACE),
         Spell("longer", "ארוך יותר", "↔️", ABOUT, { Ask.rework("Make the text about twice as long: develop what is already in it and make it flow, in the same tone. No padding.") + Ask.own(it) }, refine = true),

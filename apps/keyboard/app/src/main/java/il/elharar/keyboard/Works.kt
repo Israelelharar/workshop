@@ -14,6 +14,11 @@ class Work(val id: String, val kind: DrawKind, val title: String)
 object Works {
     const val MAX = 60
     const val THUMB = 192
+    /** Sent "to the chat" from the photo editor: the keyboard opens on it, if it comes up in the next few minutes. */
+    private var next: Pair<String, Long>? = null
+    fun openNext(id: String) { next = id to android.os.SystemClock.elapsedRealtime() }
+    fun takeNext(): String? = next?.also { next = null }?.takeIf { android.os.SystemClock.elapsedRealtime() - it.second < 5 * 60_000 }?.first
+
     internal fun dir(c: Context) = File(c.filesDir, "works").apply { mkdirs() }
     private fun index(c: Context) = File(dir(c), "index.json")
     private var last = 0L

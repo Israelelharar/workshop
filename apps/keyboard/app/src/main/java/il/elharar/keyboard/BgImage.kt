@@ -94,6 +94,39 @@ object BgImage {
         true
     } catch (e: Throwable) { false } } // includes OutOfMemoryError for huge pictures
 
+    /** The look before a photo was put on the keyboard with one tap, to go back to it. */
+    private class Look(val photo: File?, val on: Boolean, val day: String, val night: String, val accent: Int)
+    private var before: Look? = null
+
+    /** Makes a keyboard of the picture in [f]: the photo, plain keys over it (a drawn world would fight with it) and a color out of it. Off the main thread. */
+    fun wear(ctx: Context, prefs: Prefs, f: File, color: Int): Boolean {
+        val old = File(ctx.filesDir, "keyboard_bg_old.jpg").apply { delete() }
+        val kept = if (exists(ctx)) try { file(ctx).copyTo(old, true) } catch (_: Exception) { null } else null
+        val look = Look(kept, prefs.bgImageOn, prefs.themeId, prefs.nightThemeId, prefs.accentColor)
+        if (!save(ctx, Uri.fromFile(f))) { old.delete(); return false }
+        before = look
+        fun plain(id: String) = if (id.isEmpty() || Themes.byId(ctx, id).art == null) id else Themes.DEFAULT_ID
+        prefs.themeId = plain(look.day); prefs.nightThemeId = plain(look.night); prefs.accentColor = color; prefs.bgImageOn = true
+        changed(prefs); return true
+    }
+
+    /** Takes back the last [wear]. */
+    fun takeOff(ctx: Context, prefs: Prefs) {
+        val l = before ?: return; before = null
+        clear(ctx); l.photo?.let { synchronized(this) { it.renameTo(file(ctx)) } }
+        prefs.themeId = l.day; prefs.nightThemeId = l.night; prefs.accentColor = l.accent; prefs.bgImageOn = l.on; changed(prefs)
+    }
+
+    /** Tells an open keyboard to read the photo again. */
+    fun changed(prefs: Prefs) = prefs.sp.edit().putLong("bg_version", System.nanoTime()).apply()
+
+    /** A world was chosen: the photo would cover it, so it is switched off (not deleted). True if it was. */
+    fun giveWay(ctx: Context, prefs: Prefs, id: String): Boolean {
+        if (!prefs.bgImageOn || Themes.byId(ctx, id).art == null) return false
+        prefs.bgImageOn = false; return true
+    }
+    const val GAVE_WAY = "תמונת הרקע כובתה כדי שיראו את העיצוב. מחזירים אותה בהגדרות, במראה"
+
     /** The transform that makes an image with this EXIF orientation upright, or null if none is needed. */
     fun exifMatrix(o: Int): android.graphics.Matrix? {
         val m = android.graphics.Matrix()

@@ -194,6 +194,13 @@ object StickerArt {
         return android.graphics.Color.rgb((t[1] / t[0]).toInt(), (t[2] / t[0]).toInt(), (t[3] / t[0]).toInt())
     }
 
+    /** The drawing in an answer of the AI; null = there is none. */
+    fun fromAnswer(text: String, cut: Boolean): String? {
+        val i = text.indexOf("<svg"); if (i < 0) return null
+        val s = text.substring(i).let { val e = it.lastIndexOf("</svg>"); if (e > 0) it.substring(0, e + 6) else it }
+        return if (cut) withoutBackdrop(s) else s
+    }
+
     /** How a drawing of [kind] goes out: finished, at the size it is sent. */
     fun finished(c: Context, kind: DrawKind, svg: Svg): Bitmap = when (kind) {
         DrawKind.STICKER, DrawKind.MOVING -> sticker(svg, font(c))

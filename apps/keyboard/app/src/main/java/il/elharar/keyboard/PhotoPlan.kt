@@ -39,7 +39,7 @@ class PhotoPlan(val filter: String?, val bright: Int?, val contrast: Int?, val w
     companion object {
         private const val MAX_PARTS = 9
 
-        fun prompt(w: Int, h: Int) = """You are a photo stylist inside a photo editor on a phone. You see the user's photo ($w x $h) and their wish in Hebrew. You cannot repaint, remove or replace anything in the photo. You can only choose settings and lay things on top of it.
+        fun prompt(w: Int, h: Int, lang: String = "he") = """You are a photo stylist inside a photo editor on a phone. You see the user's photo ($w x $h) and their wish in Hebrew. You cannot repaint, remove or replace anything in the photo. You can only choose settings and lay things on top of it.
 
 ANSWER with exactly two parts and nothing else:
 1) one JSON object with only the keys you need:
@@ -47,7 +47,7 @@ ANSWER with exactly two parts and nothing else:
  "brightness": -100..100, "contrast": -100..100, "warmth": -100..100,
  "crop": [left, top, right, bottom],
  "captions": [{"text": "...", "x": 500, "y": 900, "width": 700, "color": "#ffffff", "style": "outline" | "label" | "shadow"}],
- "say": "one short Hebrew sentence: what you did, and what of the wish is not possible"}
+ "say": "one short sentence in ${TranslateLangs.englishName(lang)}: what you did, and what of the wish is not possible"}
 All places are 0..1000 from the LEFT and TOP of the photo; x, y are the middle of the caption and width its width.
 2) only if the wish needs decorations: one <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 $w $h">, laid exactly over the photo.
 

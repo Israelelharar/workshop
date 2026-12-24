@@ -728,6 +728,7 @@ class AiScreen(a: SettingsActivity) : Screen(a, Cat.AI) {
             }
         }
         section("ניסוח ותרגום", null) {
+            segment("answer_lang", "הסברים, סיכומים ותשובות לשאלות. מה שנכתב לאחרים נשאר בשפה שלו", listOf("he" to "עברית", "en" to "אנגלית"), prefs.answerLang) { prefs.answerLang = it }
             val st = ui.edit("למשל: קצר וישיר, בלי אימוג'ים", prefs.styleProfile, multi = true)
             st.setOnFocusChangeListener { _, f -> if (!f) prefs.styleProfile = st.text.toString() }
             block("style", "מצורף לבקשות שכתוב").addView(st, top(12))

@@ -274,6 +274,22 @@ class MagicTest : TextFeatureBase() {
         val n = srv.requests; tap("שאלה משלי"); idle(200); assertEquals(n, srv.requests); write("מי מביא קפה"); answered(); assertTrue(user().contains("מי מביא קפה")); tap("הכנס"); assertEquals("תשובה", text())
     }
 
+    /** Reported from a phone: a picture was explained in English. */
+    @Test fun answersAreInTheLanguageThatWasChosen() {
+        start { it.clipScreenshots = true }; gallery(); open("קרא מצילום מסך"); els().filterIsInstance<PanelEl.Thumb>()[0].action(); idle(300)
+        says("זאת תמונה של \"Choose your style\" עם חמש דמויות מצוירות"); tap("הסבר לי"); answered()
+        assertTrue(sys(), sys().contains("the whole answer in Hebrew")); assertFalse("%ME%" in srv.body); assertTrue(user().contains("התשובה בעברית")); assertEquals("a Hebrew answer is left alone", 1, srv.requests); tap("סגור")
+        // English after all: the words are translated before they are shown, and the picture is not sent again.
+        says("זה מסך של עריכת תמונה, עם חמש דמויות"); srv.later = srv.reply; says("This is an image editor screen. The picture shows five characters under the title \"בחר את הסגנון שלך\"")
+        tap("הסבר לי"); answered(); assertEquals(3, srv.requests); assertTrue(bodies().any { it.startsWith("זה מסך") }); assertTrue(bodies().none { it.startsWith("This is") }); assertTrue(images().isEmpty()); assertTrue(sys().contains("natural Hebrew")); tap("סגור")
+        // A question may ask for another language: its answer is never changed.
+        says("You say it like this: good morning everyone"); tap("שאלה משלי"); idle(200); write("איך אומרים בוקר טוב באנגלית"); answered(); assertEquals(4, srv.requests); assertTrue(bodies().any { it.startsWith("You say") }); tap("סגור")
+        Prefs(app).answerLang = "en"; says("Five cartoon characters under a title"); tap("הסבר לי"); answered(); assertTrue(sys().contains("the whole answer in English")); assertEquals(5, srv.requests)
+        val ai = svc.aiForTest(); for (a in listOf(ai.askPrompt(), ai.systemPrompt(AiAction.SUMMARIZE))) assertTrue(a.contains("in English") && "%ME%" !in a); assertFalse("a reply to somebody stays in the language of the chat", ai.systemPrompt(AiAction.REPLY).contains("whole answer"))
+        for (s in Spells.ALL) assertFalse(s.id, "%ME%" in Ask.spoken(s.system(""), "he"))
+        assertFalse(Ask.foreign("OK 👍", "he")); assertTrue(Ask.foreign("זאת תמונה עם הרבה מילים בעברית בלבד", "en"))
+    }
+
     @Test fun withoutAccessItOffersToAllowAndABrokenPictureSaysSo() {
         start(); gallery(); open("קרא מצילום מסך"); assertTrue(els().none { it is PanelEl.Thumb }); tap("אשר גישה לתמונות")
         assertEquals("clip", shadowOf(app).nextStartedActivity.getStringExtra("section"))

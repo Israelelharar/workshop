@@ -18,6 +18,21 @@ object Ask {
     private const val KEEP = " Keep every fact, name, number, date and link of the text, and invent nothing that could mislead."
     private const val LANGUAGE = " Write in the language of the text. Hebrew must be natural and correct, as a native speaker writes it, without niqqud; " +
         "where it isn't clear whether the writer or the reader is a man or a woman, choose wording that fits both."
+    /** Becomes the language the user chose for answers ([spoken]). */
+    private const val ME = "%ME%"
+    /** At the end of the instructions, where it is not forgotten: these are in English, and an answer about an English picture came out in English. */
+    const val ANSWER = " IMPORTANT: write the whole answer in $ME, simple and natural, even if the picture, the text or the question is in another language. " +
+        "Names and quoted words may stay as they are. Use another language only for something the user asks to have in it, such as a translation."
+    fun spoken(system: String, lang: String) = system.replace(ME, TranslateLangs.englishName(lang))
+    /** Said once more next to what is asked. */
+    fun reminder(lang: String) = if (lang == "he") "\n(התשובה בעברית.)" else "\n(Answer in ${TranslateLangs.englishName(lang)}.)"
+    /** The answer came in another language after all. Quotes from the picture may be in any. */
+    fun foreign(text: String, lang: String): Boolean {
+        val n = text.count { it.isLetter() }; val he = text.count { it in 'א'..'ת' }
+        return n >= 20 && if (lang == "he") he * 2 < n else he * 2 > n
+    }
+    fun inLanguage(lang: String) = "Translate the text to simple, natural ${TranslateLangs.englishName(lang)}. Names and quoted words may stay as they are." + MATERIAL + PLAIN
+
     private const val PLAIN = " Return only the finished text: no introduction, explanation, quotes around it, labels or Markdown."
     private const val EARLIER = " Answers given before may follow between <earlier> and </earlier>: write one that is clearly different from them."
 
@@ -28,7 +43,7 @@ object Ask {
     /** The answer is about the text, or only starts from it. */
     fun about(what: String, plain: Boolean = true) = WHO + what + MATERIAL + LANGUAGE + (if (plain) PLAIN else "") + EARLIER
     fun code(what: String) = "You are an experienced programmer answering inside a phone keyboard. " + what + MATERIAL +
-        " Put all code in fenced blocks (```language). Code must be complete and correct, with no placeholders. Explain in the language of the text, or in Hebrew if it holds only code; short and simple, no headings." + EARLIER
+        " Put all code in fenced blocks (```language). Code must be complete and correct, with no placeholders. Every explanation is in $ME, also when the text is not; short and simple, no headings." + EARLIER
 
     /** A button the user made: [wish] is their own order; the text is not. */
     fun mine(wish: String, style: String) = WHO + "The user made a button for something they often want done with a text. What it does, in their own words:\n" +
@@ -61,9 +76,9 @@ object Ask {
         "the phone's own status bar and buttons. Write [?] for a word that can't be read. Return only the text. If there is none, return: אין טקסט בתמונה"
     const val SEE_HEBREW = PICTURE + "Translate all the text in it to natural Hebrew, in reading order and with the same line breaks; keep names, numbers and links. Skip the phone's own status bar and buttons. " +
         "In a chat, start each message with who wrote it, if a name is shown. Return only the translation. If there is no text, return: אין טקסט בתמונה"
-    const val SEE_EXPLAIN = PICTURE + CHAT + "Explain in simple, short Hebrew what is seen in it and what matters to the user: what it means, and what they may want to do. " +
-        "If it is an error message, say how to solve it. If something in it looks like a scam (a strange link, pressure, a request for money or a code), say so first. Up to six short sentences, no headings, no Markdown."
-    const val SEE_ASK = PICTURE + CHAT + "Answer the question between <question> and </question>, briefly and exactly, in its language. If the answer can't be seen in the picture, say so. No headings, no Markdown."
+    const val SEE_EXPLAIN = PICTURE + CHAT + "Explain shortly and simply what is seen in it and what matters to the user: what it means, and what they may want to do. " +
+        "If it is an error message, say how to solve it. If something in it looks like a scam (a strange link, pressure, a request for money or a code), say so first. Up to six short sentences, no headings, no Markdown." + ANSWER
+    const val SEE_ASK = PICTURE + CHAT + "Answer the question between <question> and </question>, briefly and exactly. If the answer can't be seen in the picture, say so. No headings, no Markdown." + ANSWER
 }
 
 /** What kind of answer was asked for, and so how it is read and shown. */
@@ -227,10 +242,22 @@ abstract class AnswerFeature(host: KeyboardHost) : Feature(host) {
         if (Secrets.inText(job.system)) { state = State.Failed(job, Secrets.IN_WISH); host.open(this); return }
         val src = if (before.isNotEmpty()) job.fresh?.invoke() else null
         val user = (src?.let { Ask.wrap("text", it) } ?: job.user) + if (before.isEmpty()) "" else "\n" + Ask.wrap("earlier", before.takeLast(4).joinToString("\n---\n").take(6000))
-        val ask = AiAsk(job.system, user, job.images, job.depth)
+        val lang = host.prefs.answerLang; val speaks = Ask.ANSWER in job.system
+        val ask = AiAsk(Ask.spoken(job.system, lang), if (speaks) user + Ask.reminder(lang) else user, job.images, job.depth)
+        send(job, ask, before) { out ->
+            // An explanation nobody asked for in words has one right language. The picture is not sent again.
+            if (out != null && speaks && job.source.isEmpty() && Ask.foreign(out, lang)) AiAsk(Ask.inLanguage(lang), Ask.wrap("text", out), depth = 0) else null
+        }
+    }
+
+    /** [more]: something still has to be asked before the answer is shown; if that fails, the answer is shown as it came. */
+    private fun send(job: Job, ask: AiAsk, before: List<String>, first: String? = null, more: (String?) -> AiAsk?) {
         state = State.Busy(job, ask)
-        host.open(this)
-        host.ai.make(ask, { host.mayCreate() }) { out, err ->
+        if (first == null) host.open(this) else host.refresh(this) // (the user may be at something else by now)
+        host.ai.make(ask, { host.mayCreate() }) { got, err ->
+            val next = more(got)
+            if (next != null && (state as? State.Busy)?.ask === ask && host.mayCreate()) { send(job, next, before, got) { null }; return@make }
+            val out = got ?: first
             host.ai.takeNotice()?.let { host.toast(it) }
             val a = out?.let { try { Answer.read(job.shape, it, job.source, job.labels) } catch (_: Exception) { Answer.read(Shape.TEXT, it, job.source) } }
             val end = if (a != null && a.parts.isNotEmpty() && a.parts.any { it.text.isNotBlank() }) State.Done(job, a, before + out.orEmpty()).also { last = it } else State.Failed(job, err ?: "לא התקבלה תשובה")

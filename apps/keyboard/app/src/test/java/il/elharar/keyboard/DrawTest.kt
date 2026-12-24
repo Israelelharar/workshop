@@ -69,6 +69,17 @@ class DrawTest {
         return Bitmap.createBitmap(root.measuredWidth, root.measuredHeight, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)); save(it, name) }
     }
 
+    /** "To the chat" in the photo editor: the keyboard comes up with the picture open, once, and never in a private field. */
+    @Test fun theEditedPictureIsOpenWhenTheKeyboardComesBack() {
+        start(); val b = Svg.parse(javaClass.getResource("/draw/photo.svg")!!.readText())!!.bitmap(1200, 900, cover = true); val f = File(app.cacheDir, "edited.jpg").apply { outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) } }
+        val w = Works.add(app, DrawKind.PHOTO, "תמונה ערוכה", b, photo = f)!!
+        Works.openNext(w.id); svc.onFinishInputView(false); svc.onStartInputView(svc.testInfo, false); done(); assertNotNull(picture()); render("back_to_chat")
+        svc.onFinishInputView(false); svc.onStartInputView(svc.testInfo, false); idle(200); assertTrue("only once", svc.contentForTest() == "KEYS")
+        Works.openNext(w.id); start(type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD); idle(200); assertEquals("KEYS", svc.contentForTest()); Works.takeNext(); Works.delete(app, w.id)
+        // And a keyboard made of it, also from a world.
+        for (t in listOf("light", "monsters")) { start(t); assertTrue(BgImage.wear(app, Prefs(app), f, StickerArt.mainColor(b))); idle(200); render("worn_$t"); BgImage.takeOff(app, Prefs(app)); idle(); assertEquals(t, Prefs(app).themeId) }
+    }
+
     /** [PhotoFeature] in the real panel: the choice of a look, and a finished sticker with its four buttons. */
     @Test fun googlePicturesFitThePanel() = FakeAiServer().use { srv ->
         for ((t, w) in listOf("light" to 1236, "arcade" to 960)) {
