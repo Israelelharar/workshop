@@ -6,7 +6,7 @@ import numpy as np
 FPS, DUR = 30, 16.4
 W, H = 9.0, 19.5
 R = 0.82                 # glass note
-TOP = 0.80               # height of the top of a note
+TOP = 0.88               # height of the top of a note
 BALL = 0.46
 YELLOW, INK, PAPER, SKY = '#FFC72E', '#17120E', '#FFFDF5', '#86B8F0'
 
@@ -92,7 +92,7 @@ def night(t):
 
 def path(n=1400):
     """The line of the voice through all notes: points and their place along the way, 0 to 1."""
-    k = np.vstack([[-5.6, -8.6], [-4.4, -7.5], P, [3.6, 6.7], [5.6, 8.3]])
+    k = np.vstack([[-4.3, -8.9], [-4.0, -7.28], P, [3.6, 6.7], [5.6, 8.3]])
     out = []
     for i in range(1, len(k) - 2):
         a, b, c, d = k[i - 1], k[i], k[i + 1], k[i + 2]
@@ -160,7 +160,7 @@ def _hang():
     global HANG
     HANG = (0, 0, 0)
     p, r, u, f, _, _ = camera(0.6)
-    return tuple(p + f * 7.4 + u * 0.55 + r * 0.05)
+    return tuple(p + f * 5.6 + u * 0.30 + r * 0.02)
 HANG = (0.0, 0.0, 0.0)
 HANG = _hang()
 

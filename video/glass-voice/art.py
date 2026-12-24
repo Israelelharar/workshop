@@ -59,7 +59,7 @@ def page(px=300):
     small = faint.resize((w // 8, h // 8))
     sh = Image.new('L', small.size); sh.paste(small, (int(px * .028), int(px * .034)))
     sh = np.asarray(sh.filter(ImageFilter.GaussianBlur(px * .05)).resize((w, h), Image.BICUBIC), float) / 255
-    ink.paste(Image.fromarray(np.clip((f * .085 + (1 - f) * sh * .34) * 255, 0, 255).astype('uint8')))
+    ground = Image.merge('RGB', (Image.fromarray((f * 255).astype('uint8')), Image.fromarray(np.clip((1 - f) * sh * 255, 0, 255).astype('uint8')), Image.new('L', (w, h)))).resize((w // 2, h // 2), Image.LANCZOS)
     for i, (name, _, x, y, _) in enumerate(T.NOTES):      # one level for each note, with its name on the free side
         a, b = xy([-T.W / 2, y]), xy([T.W / 2, y])
         di.rectangle([a[0], a[1] - px * .024, b[0], b[1] + px * .024], fill=255)
@@ -77,10 +77,10 @@ def page(px=300):
         c = xy([x, y]); r = px * T.R * 1.04
         dl.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=0)
     place = place.filter(ImageFilter.GaussianBlur(px * .06))
-    return Image.merge('RGB', (ink, line, place))
+    return Image.merge('RGB', (ink, line, place)), ground
 
 if __name__ == '__main__':
     out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     J = joints()
     for n in {n[1] for n in T.NOTES}: sign(J[n]).save(out / f'sign-{n}.png')
-    page().save(out / 'page.png')
+    p, g = page(); p.save(out / 'page.png'); g.save(out / 'ground.png')
