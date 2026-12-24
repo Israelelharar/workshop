@@ -7,11 +7,14 @@ on:
       percent: { description: 'Size in percent of 1080x1920', default: '40' }
       samples: { description: 'Samples', default: '48' }
       fps: { description: '30 or 60. The frame numbers follow it', default: '30' }
+      aspect: { description: 'tall (the film, 1080x1920) or wide (website on a computer, 1920x1080)', default: 'tall' }
+      result: { description: 'film = mp4 with words and sound, web = pictures for a scroll opening', default: 'film' }
       machines: { description: 'How many machines, up to 20', default: '10' }
 permissions:
   contents: read
 env:
   FPS: '${{ inputs.fps }}'
+  ASPECT: '${{ inputs.aspect }}'
   BLENDER: blender-4.5.9-linux-x64
   BLENDER_SHA: dcdc3eca6c9825bb35a8033b689c053f3cb5a9b0cd2a61b2eac2a49436b4ad3d
 jobs:
@@ -24,7 +27,7 @@ jobs:
         run: |
           python3 - <<'P' >> "$GITHUB_OUTPUT"
           import json, os
-          w = os.environ['FRAMES'].replace('all', '0-%d' % (round(16.4 * int(os.environ['FPS'])) - 1)); f = []
+          w = os.environ['FRAMES'].replace('all', '0-%d' % (round(15.2 * int(os.environ['FPS'])) - 1)); f = []
           for part in w.split(','):
               span, _, step = part.partition('/'); a, _, b = span.partition('-')
               f += range(int(a), int(b or a) + 1, int(step or 1))
@@ -79,6 +82,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { pattern: 'part-*', path: /tmp/frames, merge-multiple: true }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-pil python3-numpy > /dev/null
-      - run: mkdir /tmp/film && python3 sound.py /tmp/film/sound.wav && python3 film.py /tmp/frames /tmp/film/sound.wav /tmp/film/glass-voice.mp4
+      - if: inputs.result == 'web'
+        run: python3 web.py /tmp/frames /tmp/film ${{ inputs.aspect == 'wide' && 1600 || 810 }} 12.9
+      - if: inputs.result != 'web'
+        run: mkdir /tmp/film && python3 sound.py /tmp/film/sound.wav && python3 film.py /tmp/frames /tmp/film/sound.wav /tmp/film/glass-voice.mp4
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: film, path: /tmp/film, retention-days: 7 }

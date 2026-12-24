@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import timeline as T
 from art import APP, heb
 
-W, H = 1080, 1920
+W, H = T.SIZE
 POSTER, READ = str(APP / 'assets/fonts/Karantina-Bold.ttf'), str(APP / 'assets/fonts/IBMPlexSansHebrew-Medium.ttf')
 hexc = lambda c: np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)], float) / 255
 yy, xx = np.mgrid[0:H, 0:W]
@@ -30,14 +30,14 @@ def bloom(x):
     for r, k in ((3, .22), (10, .20), (34, .20)): s = s + np.asarray(small.filter(ImageFilter.GaussianBlur(r)).resize((W, H), Image.BICUBIC), float) / 255 * k
     return s
 
-def finish(png, t):
+def finish(png, t, words=True):
     im = Image.open(png)
     x = np.asarray(im.convert('RGB').resize((W, H), Image.LANCZOS) if im.size != (W, H) else im.convert('RGB'), float) / 255
     night = T.smooth((t - T.NIGHT) / 1.0)
     x = 1 - (1 - x) * (1 - bloom(x) * T.mix(.55, 1.5, night))
     x = x * corner
     x = np.clip(x, 0, 1); x = x + .10 * (x * x * (3 - 2 * x) - x)            # a little more contrast
-    for m, a, b, y, col in WORDS:
+    for m, a, b, y, col in WORDS if words else ():
         if a - .05 <= t <= b + .05:
             on = T.smooth((t - a) / .38); off = 1 - T.smooth((t - b + .32) / .32); k = min(on, off)
             if k <= 0: continue
@@ -45,6 +45,7 @@ def finish(png, t):
             al = np.asarray(g, float)[..., None] / 255 * k
             top = int(y - 260 + (1 - on) * 16); y0, y1 = max(0, top), min(H, top + 520)
             al = al[y0 - top:y1 - top]; x[y0:y1] = x[y0:y1] * (1 - al) + col * al
+    if not words: return (np.clip(x, 0, 1) * 255 + .5).astype('uint8')
     x *= T.smooth((T.DUR - t) / .45)
     x += np.random.default_rng(int(t * 1000)).normal(0, .0055, (H, W, 1)) * (x.max(2, keepdims=True) > .004)      # keeps dark areas from breaking into bands
     return (np.clip(x, 0, 1) * 255 + .5).astype('uint8')

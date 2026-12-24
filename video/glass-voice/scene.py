@@ -18,7 +18,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
 S.render.engine = 'CYCLES'
 S.render.fps = T.FPS
-S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = 1080, 1920, int(PERCENT)
+S.render.resolution_x, S.render.resolution_y, S.render.resolution_percentage = *T.SIZE, int(PERCENT)
 S.render.use_persistent_data = True
 S.render.use_motion_blur, S.render.motion_blur_shutter = True, 0.5
 S.render.image_settings.file_format = 'PNG'
@@ -246,7 +246,8 @@ wn.links.new(lp.outputs['Is Camera Ray'], mx.inputs[0]); wn.links.new(bg.outputs
 
 # ---------------------------------------------------------------- camera
 cam_d = bpy.data.cameras.new('cam'); cam = bpy.data.objects.new('cam', cam_d); S.collection.objects.link(cam); S.camera = cam
-cam_d.sensor_fit, cam_d.sensor_width, cam_d.lens = 'HORIZONTAL', 24, 50
+cam_d.sensor_fit, cam_d.sensor_width, cam_d.lens = 'HORIZONTAL', 24, 22 if T.WIDE else 50
+if T.WIDE: cam_d.shift_x, cam_d.shift_y = .15, -.065
 cam_d.clip_end = 300
 cam_d.dof.use_dof, cam_d.dof.aperture_blades = True, 0
 cam.rotation_mode = 'QUATERNION'
@@ -265,7 +266,7 @@ for f in want:
     prev = q.copy()
     cam.location, cam.rotation_quaternion = p, q
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_quaternion', frame=f)
-    cam_d.dof.focus_distance, cam_d.dof.aperture_fstop = focus, .025 / blur
+    cam_d.dof.focus_distance, cam_d.dof.aperture_fstop = focus, cam_d.lens / 2000 / blur
     cam_d.dof.keyframe_insert('focus_distance', frame=f); cam_d.dof.keyframe_insert('aperture_fstop', frame=f)
     key_value(voice_mat.node_tree, 'drawn', T.drawn(t), f); key_value(voice_mat.node_tree, 'night', T.night(t), f)
     for m in prints: key_value(m.node_tree, 'night', T.night(t), f)
@@ -274,7 +275,7 @@ for f in want:
     for L, e, left in zip((key, strip, back), DAY, (.07, .55, .55)):
         L.energy = e * T.mix(1, left, dim); L.keyframe_insert('energy', frame=f)
     for i, (d, tree) in enumerate(domes):
-        d.location.z = T.press(i, t); d.keyframe_insert('location', frame=f)
+        d.scale.z = T.squash(i, t); d.keyframe_insert('scale', frame=f)
         g, low = T.glow(i, t), T.too_low(t) if i == 5 else 0.0
         reach = float(np.linalg.norm(T.P[i] - T.P[7]))
         dark_here = T.smooth((T.night(t) - reach) / 1.0)

@@ -62,12 +62,13 @@ def lay(x, at, gain, send=.5):
 
 F = [n[4] for n in T.NOTES]
 pan = lambda i: float(T.P[i][0] / 5)
+LEAP = T.NIGHT - 8.4
 # a room that hums quietly, then the harmony follows the climb
 lay(pad([65.41, 130.81, 196.0], 5.2, 1.2, 1.2, 520), 0, .30)
 lay(pad([87.31, 130.81, 174.61], 1.9, .5, .7, 620), 4.0, .26)
 lay(pad([92.5, 138.59, 220.0], 2.6, .25, .5, 480), T.MISS, .20)            # the ground is not quite right under the flat note
 lay(pad([87.31, 174.61, 220.0, 261.63], 1.1, .08, .5, 1100), 7.8, .34)
-lay(pad([98.0, 196.0, 246.94, 293.66], 2.6, .5, .12, 1500), 8.3, .36)
+lay(pad([98.0, 196.0, 246.94, 293.66], LEAP + .2, .5, .12, 1500), 8.3, .36)
 put(air(1.15, 250, 2600, .82), 1.36, .30, .1, .3)                          # the marble falls
 for i, at in T.HITS:
     last, right = i == 7, i == 5
@@ -82,16 +83,17 @@ for at, g in ((5.8, .12), (6.02, .06)):
     k = t_(.09); put(np.sin(2 * np.pi * 420 * k) * np.exp(-k * 60) + .3 * np.sin(2 * np.pi * 2300 * k) * np.exp(-k * 140), at, g, -.2, .3)
 put(voice(F[5], .66, .30, .06, lambda t: -88 * (1 - np.clip(t / .55, 0, 1)) ** 1.5), T.AGAIN, .15, pan(5), .5)      # and climbs back to the right place
 # the long leap
-put(voice(F[6], 2.3, .4, .12), 8.45, .13, -.3, .7)
-put(air(2.45, 300, 5200, .97), 8.35, .34, 0, .4)
-rise = t_(2.3); sw = np.sin(2 * np.pi * np.cumsum(F[6] * 2 ** (rise / 2.3 * 100 / 1200)) / SR) * (rise / 2.3) ** 2; put(sw, 8.5, .06, 0, .8)
+put(voice(F[6], LEAP - .1, .4, .12), 8.45, .13, -.3, .7)
+put(air(LEAP + .05, 300, 5200, .97), 8.35, .34, 0, .4)
+rise = t_(LEAP - .1); sw = np.sin(2 * np.pi * np.cumsum(F[6] * 2 ** (rise / (LEAP - .1) * 100 / 1200)) / SR) * (rise / (LEAP - .1)) ** 2; put(sw, 8.5, .06, 0, .8)
 # night: the ground opens, then the whole scale answers
 low = t_(2.6); put(np.sin(2 * np.pi * np.cumsum(52 + 58 * np.exp(-low * 9)) / SR) * np.exp(-low * 1.7), T.NIGHT, .62, 0, .15)
 put(air(1.6, 120, 1500, .06), T.NIGHT, .30, 0, .6)
 lay(pad([65.41, 130.81, 196.0, 329.63, 392.0], T.DUR - T.NIGHT, .05, 2.6, 1500), T.NIGHT, .46, .6)
 for i, at in enumerate(T.RUN):
     put(glass(F[i] * 2, 1.3), at, .20 + .012 * i, pan(i), .8); put(voice(F[i], 1.3, .02, .9, people=2), at, .07, pan(i), .8)
-put(glass(1046.5, 2), 13.0, .16, 0, .9); put(glass(1568, 2), 13.06, .10, .3, .9)
+END = T.TITLES[-2][1]
+put(glass(1046.5, 2), END, .16, 0, .9); put(glass(1568, 2), END + .06, .10, .3, .9)
 
 # the room
 s = t_(2.8); ir = np.stack([band(rng.standard_normal(len(s)), 180, 6500) * np.exp(-s * 2.5) for _ in (0, 1)], 1); ir[:int(.018 * SR)] = 0
