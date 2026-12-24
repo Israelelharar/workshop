@@ -6,8 +6,8 @@ import numpy as np
 FPS, DUR = 30, 16.4
 W, H = 9.0, 19.5
 R = 0.82                 # glass note
-TOP = 0.86               # height of the top of a note
-BALL = 0.42
+TOP = 0.80               # height of the top of a note
+BALL = 0.46
 YELLOW, INK, PAPER, SKY = '#FFC72E', '#17120E', '#FFFDF5', '#86B8F0'
 
 NOTES = [  # name, hand sign, x, y, frequency
@@ -28,11 +28,12 @@ EDGE = P[5] + SIDE * R * 0.80
 FLOOR = P[5] + SIDE * 1.72
 STOP = P[5] + SIDE * 2.05
 _on = lambda i: (P[i][0], P[i][1], TOP + BALL)
+DROP = 1.45                                    # until then the marble hangs right in front of the lens
 ARCS = [  # from, to, t0, t1, height
-    ((-1.2, -13.0, 21.0), _on(0), 0.9, 2.4, 1.5), (_on(0), _on(1), 2.4, 3.0, 1.35), (_on(1), _on(2), 3.0, 3.6, 1.35), (_on(2), _on(3), 3.6, 4.2, 1.35),
+    (_on(0), _on(1), 2.4, 3.0, 1.35), (_on(1), _on(2), 3.0, 3.6, 1.35), (_on(2), _on(3), 3.6, 4.2, 1.35),
     (_on(3), _on(4), 4.2, 4.8, 1.35), (_on(4), (*EDGE, 0.60 + BALL), 4.8, MISS, 1.7),
     ((*EDGE, 0.60 + BALL), (*FLOOR, BALL), MISS, 5.8, 0.18), ((*FLOOR, BALL), (*mix(FLOOR, STOP, .55), BALL), 5.8, 6.02, 0.16),
-    ((*STOP, BALL), _on(5), AGAIN, 7.8, 2.1), (_on(5), _on(6), 7.8, 8.4, 1.35), (_on(6), _on(7), 8.4, 10.8, 6.6),
+    ((*STOP, BALL), _on(5), AGAIN, 7.8, 2.1), (_on(5), _on(6), 7.8, 8.4, 1.35), (_on(6), _on(7), 8.4, 10.8, 4.6),
     (_on(7), _on(7), 10.8, 11.12, 0.30), (_on(7), _on(7), 11.12, 11.28, 0.07)]
 
 def press(i, t):
@@ -45,19 +46,21 @@ def press(i, t):
     return d
 
 def marble(t):
+    if t < 2.4:
+        bob = 0.05 * math.sin(2.1 * t)
+        a, b = np.array(HANG) + [0, 0, bob], np.array(_on(0))
+        if t < DROP: return a
+        u = (t - DROP) / (2.4 - DROP)
+        return a + (b - a) * np.array([smooth(u) * .6 + u * .4, smooth(u) * .6 + u * .4, u * u * .85 + u * .15])
     for a, b, t0, t1, h in ARCS:
         if t0 <= t < t1:
             u = (t - t0) / (t1 - t0)
             a, b = np.array(a), np.array(b)
-            if t0 == 0.9:                       # falls in: speed grows on the way down
-                k = u * u * 0.75 + u * 0.25
-                return a + (b - a) * np.array([u, u, k])
             if t0 == 8.4:                       # the long leap hangs in the air
                 u = u + 0.10 * math.sin(2 * math.pi * u)
             p = a + (b - a) * u
             p[2] += 4 * h * u * (1 - u)
             return p
-    if t < 0.9: return np.array([-1.2, -13.0, 21.0])
     if t < AGAIN:
         u = 1 - (1 - min(1, (t - 6.02) / (REST - 6.02))) ** 2
         p = mix(mix(FLOOR, STOP, .55), STOP, u)
@@ -111,18 +114,18 @@ def drawn(t):
 # ---------------------------------------------------------------- camera
 # time, how much it follows the marble, resting target (x, y, z), distance, around, height angle, roll, blur (radius of the lens)
 CAM = [
-    (0.0, 0, (0.0, 3.6, 0), 35, -24, 47, -9, .10), (1.3, 0, (0.0, 3.4, 0), 34, -22, 46, -9, .10),
-    (2.4, 1, (0.2, 0.4, .3), 12.5, -30, 31, -15, .20), (3.6, 1, (0.1, 0.5, .3), 11.0, -20, 30, -12, .22), (4.8, 1, (0.0, 0.5, .2), 10.5, -4, 31, -6, .22),
-    (5.7, .8, (0.2, 0.6, .1), 9.2, 14, 30, 5, .20), (7.0, .8, (-.1, 0.7, .4), 8.4, 24, 27, 9, .20), (7.9, 1, (0.1, 0.4, .2), 9.0, 26, 29, 10, .20),
-    (8.6, 1, (0.1, 0.2, 0), 9.5, 20, 30, 8, .20), (9.6, 1, (0.0, 0.5, .1), 5.6, 2, 33, 0, .16), (10.7, 1, (0.0, 0.5, .3), 9.0, -14, 30, -7, .18),
-    (11.4, 1, (0.0, 0.6, .4), 9.4, -18, 30, -8, .18), (13.2, 0, (0.0, 4.4, 0), 35, 20, 49, 8, .10), (16.4, 0, (0.0, 4.4, 0), 36.5, 25, 50, 9, .10)]
+    (0.0, 0, (1.9, 1.7, 0), 38, -22, 50, 3, .16), (1.5, 0, (1.8, 1.5, 0), 36.5, -20, 49, 3, .16),
+    (2.4, 1, (0.2, 0.5, .3), 13.0, -28, 34, -12, .17), (3.6, 1, (0.1, 0.5, .3), 10.8, -18, 34, -11, .19), (4.8, 1, (0.0, 0.5, .2), 10.0, -4, 35, -6, .19),
+    (5.7, .8, (0.2, 0.7, .1), 8.8, 14, 34, 5, .17), (7.0, .8, (-.1, 0.8, .4), 8.0, 24, 32, 9, .17), (7.9, 1, (0.1, 0.5, .2), 8.6, 26, 33, 10, .17),
+    (8.6, 1, (0.1, 0.3, 0), 9.0, 20, 36, 8, .17), (9.6, 1, (0.0, 0.25, -.1), 4.6, 2, 47, -3, .12), (10.7, 1, (0.0, 0.6, .3), 9.0, -12, 34, -7, .16),
+    (11.5, 1, (0.0, 0.3, .3), 10.5, -14, 36, -7, .16), (13.3, 0, (-2.0, 2.7, 0), 41, 18, 53, 0, .10), (16.4, 0, (-2.0, 2.7, 0), 42.5, 23, 54, 1, .10)]
 
 def _tracks():
     n = 240                                    # samples in a second, smoothed so that no turn is ever felt
     ts = np.arange(-2, DUR + 2, 1 / n)
     keys = np.array([[c[0], c[1], *c[2], *c[3:]] for c in CAM], float)
     cols = [np.interp(ts, keys[:, 0], keys[:, j]) for j in range(1, keys.shape[1])]
-    ball = np.array([marble(max(0, min(DUR, t))) for t in ts])
+    ball = np.array([marble(max(2.4, min(DUR, t))) for t in ts])   # the camera waits at the first note
     def g(x, s):
         k = np.exp(-.5 * (np.arange(-int(3 * s * n), int(3 * s * n) + 1) / (s * n)) ** 2); k /= k.sum()
         return np.convolve(np.pad(x, len(k) // 2, mode='edge'), k, 'valid')
@@ -150,10 +153,18 @@ def camera(t):
     near = float(np.dot(ball - pos, fw))
     far = float(np.dot(np.array([0, 0, 0.3]) - pos, fw))
     focus = mix(far, near, smooth(f * 1.4))
-    if t < 0.95 or focus < 1: focus = far
+    if t < 2.4: focus = mix(near, mix(far, near, smooth((t - 1.9) / .4)), smooth((t - DROP) / .25)) if t < DROP + .3 else near
     return pos, r2, u2, fw, focus, blur
+
+def _hang():
+    global HANG
+    HANG = (0, 0, 0)
+    p, r, u, f, _, _ = camera(0.6)
+    return tuple(p + f * 7.4 + u * 0.55 + r * 0.05)
+HANG = (0.0, 0.0, 0.0)
+HANG = _hang()
 
 # ---------------------------------------------------------------- words on the film: text, from, to, size, centre y, colour
 TITLES = [
-    ('זה הקול שלך.', -1, 1.55, 178, 300, PAPER), ('קצת נמוך.', 5.75, 7.05, 170, 300, PAPER), ('מדויק.', 7.86, 8.75, 170, 300, PAPER),
-    ('קול מפותח', 13.0, 99, 250, 300, YELLOW), ('מורה לשירה, בטלפון', 13.35, 99, 62, 470, PAPER)]
+    ('זה הקול שלך.', -1, 1.75, 190, 330, PAPER), ('קצת נמוך.', 5.75, 7.05, 170, 300, PAPER), ('מדויק.', 7.86, 8.75, 170, 300, PAPER),
+    ('קול מפותח', 13.0, 99, 270, 330, YELLOW), ('מורה לשירה, בטלפון', 13.35, 99, 64, 510, PAPER)]

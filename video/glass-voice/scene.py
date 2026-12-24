@@ -63,12 +63,14 @@ class Nodes:
         n = self.t.nodes.new('ShaderNodeValue'); n.name = name; n.outputs[0].default_value = v
         return n.outputs[0]
 
-def glass(n, ior=1.46, spread=0.022, rough=0.0, tint=(1, 1, 1)):
+def glass(n, ior=1.46, spread=0.022, rough=0.0, tint=(1, 1, 1), lens=.72):
     """Glass that breaks light into colours: red, green and blue bend by a different amount. Lets most light through to the shadow."""
     parts = [n('ShaderNodeBsdfGlass', {'Color': col, 'Roughness': rough, 'IOR': ior + d}) for col, d in
              (((tint[0], 0, 0, 1), -spread), ((0, tint[1], 0, 1), 0), ((0, 0, tint[2], 1), spread))]
     g = n.add(n.add(parts[0], parts[1]), parts[2])
-    see = n('ShaderNodeBsdfTransparent', {'Color': (.80, .80, .80, 1)})
+    way = n('ShaderNodeLayerWeight', {'Blend': .5}, out='Facing')
+    k = n.math('ADD', .30, n.math('MULTIPLY', n.math('POWER', n.math('SUBTRACT', 1.0, way), 1.6), lens))
+    see = n('ShaderNodeBsdfTransparent', {'Color': n('ShaderNodeCombineColor', {0: k, 1: k, 2: k})})
     return n.shade(n('ShaderNodeLightPath', out='Is Shadow Ray'), g, see)
 
 def add(name, mesh, mat, smooth=True):
@@ -117,71 +119,91 @@ xyz = n.t.nodes.new('ShaderNodeSeparateXYZ'); n.t.links.new(pos, xyz.inputs[0])
 uv = n('ShaderNodeCombineXYZ', {0: n.math('ADD', n.math('DIVIDE', xyz.outputs[0], T.W), .5), 1: n.math('ADD', n.math('DIVIDE', xyz.outputs[1], T.H), .5)})
 tex = n.t.nodes.new('ShaderNodeTexImage'); tex.image = picture('page.png'); tex.interpolation = 'Cubic'; tex.extension = 'EXTEND'; n.t.links.new(uv, tex.inputs[0])
 sep = n.t.nodes.new('ShaderNodeSeparateColor'); n.t.links.new(tex.outputs[0], sep.inputs[0])
-drawn, night = n.value('drawn'), n.value('night')
-shown = n.math('MULTIPLY', n.math('SUBTRACT', drawn, sep.outputs[2]), 90.0, True)
-ink = n.math('MAXIMUM', sep.outputs[0], n.math('MULTIPLY', sep.outputs[1], shown))
+night = n.value('night')
+ink = sep.outputs[0]
 last = (T.P[7][0], T.P[7][1], 0)
 far = n('ShaderNodeVectorMath', {0: pos, 1: last}, out='Value', operation='DISTANCE')
 dark = n.math('MULTIPLY', n.math('SUBTRACT', night, far), 9.0, True)
 day_c = n.color(ink, rgb(T.YELLOW), rgb(T.INK))
-night_c = n.color(ink, rgb(T.INK, 1.0), rgb(T.YELLOW, .42))
+night_c = n.color(ink, rgb(T.INK, .55), rgb(T.YELLOW, .80))
 rim = n.math('MULTIPLY', n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.math('ABSOLUTE', n.math('SUBTRACT', night, far)), 2.2), True), n.math('GREATER_THAN', night, .05))
 col = n.color(dark, day_c, night_c)
 diff = n('ShaderNodeBsdfDiffuse', {'Color': col})
 shine = n('ShaderNodeEmission', {'Color': n.color(n.math('MULTIPLY', rim, .8), col, rgb(T.PAPER)), 'Strength': n.math('ADD', .50, n.math('MULTIPLY', rim, 1.6))})
-coat = n('ShaderNodeBsdfGlossy', {'Color': (1, 1, 1, 1), 'Roughness': .16})
-page_mat = n.done(n.shade(.035, n.add(diff, shine), coat))
+coat = n('ShaderNodeBsdfGlossy', {'Color': (1, 1, 1, 1), 'Roughness': .28})
+page_mat = n.done(n.shade(.022, n.add(diff, shine), coat))
 add('page', slab('page', T.W, T.H, 1.15, -.02, 0, 0), page_mat, False)
 
-n = Nodes('body'); add('body', slab('body', T.W + .56, T.H + .56, 1.42, -.62, -.03, .20), n.done(glass(n, 1.5, .03)))
+n = Nodes('body'); add('body', slab('body', T.W + .60, T.H + .60, 1.44, -.55, -.03, .16), n.done(glass(n, 1.5, .035)))
+n = Nodes('under'); add('under', slab('under', T.W - .1, T.H - .1, 1.1, -.62, -.58, 0), n.done(n('ShaderNodeEmission', {'Color': rgb(T.YELLOW), 'Strength': n.value('rim', .8)})), False)
+under = n
+for nm, w, h, y in (('bar', 8.25, 1.75, -8.4), ('plate', 5.9, 1.75, 7.98)):          # thick glass over the button and over the name
+    n = Nodes(nm); add(nm, slab(nm, w, h, .55, .03, .46, .17), n.done(glass(n, 1.42, .03))).location.y = y
 
-# ---------------------------------------------------------------- glass notes
+# ---------------------------------------------------------------- the line of the voice: a glossy tube, shown up to where the marble is
+def page_uv(n):
+    q = n.t.nodes.new('ShaderNodeSeparateXYZ'); n.t.links.new(n('ShaderNodeNewGeometry', out='Position'), q.inputs[0])
+    return q, n('ShaderNodeCombineXYZ', {0: n.math('ADD', n.math('DIVIDE', q.outputs[0], T.W), .5), 1: n.math('ADD', n.math('DIVIDE', q.outputs[1], T.H), .5)})
+p, u = T.path(4200)
+tan = np.gradient(p, axis=0); tan /= np.linalg.norm(tan, axis=1)[:, None]
+length = float(np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+teeth = np.abs((u * length / .52) % 2 - 1) * 2 - 1
+k = np.ones(9) / 9; teeth = np.convolve(np.pad(teeth, 4, mode='edge'), k, 'valid')
+z = p + np.stack([-tan[:, 1], tan[:, 0]], 1) * (teeth * .33)[:, None]
+z = z[(np.abs(z[:, 0]) < T.W / 2 - .12)][::3]
+cu = bpy.data.curves.new('voice', 'CURVE'); cu.dimensions = '3D'; cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = .15, 10, True
+sp = cu.splines.new('POLY'); sp.points.add(len(z) - 1); sp.points.foreach_set('co', np.column_stack([z, np.full(len(z), 0), np.ones(len(z))]).ravel()); sp.use_smooth = True
+voice = bpy.data.objects.new('voice', cu); S.collection.objects.link(voice); voice.location.z, voice.scale.z = .085, .62
+n = Nodes('voice'); drawn, nite = n.value('drawn'), n.value('nite')
+_, vuv = page_uv(n)
+vt = n.t.nodes.new('ShaderNodeTexImage'); vt.image = tex.image; vt.extension = 'EXTEND'; n.t.links.new(vuv, vt.inputs[0])
+vs = n.t.nodes.new('ShaderNodeSeparateColor'); n.t.links.new(vt.outputs[0], vs.inputs[0])
+shown = n.math('MULTIPLY', n.math('MULTIPLY', n.math('SUBTRACT', drawn, vs.outputs[2]), 90.0, True), vs.outputs[1])
+enamel = n('ShaderNodeBsdfPrincipled', {'Base Color': rgb(T.INK), 'Roughness': .16, 'IOR': 1.5, 'Coat Weight': 1.0, 'Coat Roughness': .03})
+neon = n('ShaderNodeEmission', {'Color': rgb(T.YELLOW), 'Strength': 1.25})
+voice_mat = n.done(n.shade(shown, n('ShaderNodeBsdfTransparent', {'Color': (1, 1, 1, 1)}), n.shade(nite, enamel, neon)))
+cu.materials.append(voice_mat)
+
+# ---------------------------------------------------------------- notes: paperweights, the hand sign is printed underneath and the glass makes it larger
 R, TOPZ = T.R, T.TOP
-prof = [(0, .16), (R * .60, .16)]
-for a in np.linspace(-72, 0, 14): prof.append((R * .62 + R * .38 * math.cos(math.radians(a)), .16 + .22 + .22 * math.sin(math.radians(a))))
-for a in np.linspace(4, 90, 30):
-    k = math.radians(a); prof.append((R * max(0, math.cos(k)) ** .84, .38 + (TOPZ - .38) * math.sin(k) ** .92))
+prof = [(0, .025), (R * .50, .025), (R * .93, .025)]
+for a in np.linspace(-60, 0, 10)[1:]: prof.append((R * .93 + R * .07 * math.cos(math.radians(a)), .12 + .095 * math.sin(math.radians(a))))
+for a in np.linspace(3, 90, 40):
+    k = math.radians(a); prof.append((R * max(0, math.cos(k)) ** .90, .12 + (TOPZ - .12) * math.sin(k)))
 prof[-1] = (0, TOPZ)
-dome = lathe('dome', prof)
-foot = lathe('foot', [(0, .005), (R * .56, .005), (R * .585, .03), (R * .585, .125), (R * .55, .15), (0, .15)])
-n = Nodes('foot'); foot_mat = n.done(n.add(n('ShaderNodeBsdfDiffuse', {'Color': rgb(T.PAPER)}), n('ShaderNodeEmission', {'Color': rgb(T.PAPER), 'Strength': .12})))
+dome = lathe('dome', prof, 128)
 
 domes, lamps = [], []
 for i, (_, pose, x, y, _) in enumerate(T.NOTES):
+    n = Nodes(f'glass{i}'); clear = n.done(glass(n, 1.46, .026))
     n = Nodes(f'note{i}')
     glow, low, nite = n.value('glow'), n.value('low'), n.value('nite')
-    ob_pos = n('ShaderNodeTexCoord', out='Object')
-    s = n.t.nodes.new('ShaderNodeSeparateXYZ'); n.t.links.new(ob_pos, s.inputs[0])
-    size = R * 1.62
+    s = n.t.nodes.new('ShaderNodeSeparateXYZ'); n.t.links.new(n('ShaderNodeTexCoord', out='Object'), s.inputs[0])
+    size = R * 1.95
     suv = n('ShaderNodeCombineXYZ', {0: n.math('ADD', n.math('DIVIDE', s.outputs[0], size), .5), 1: n.math('ADD', n.math('DIVIDE', s.outputs[1], size), .5)})
     st = n.t.nodes.new('ShaderNodeTexImage'); st.image = picture(f'sign-{pose}.png'); st.extension = 'CLIP'; st.interpolation = 'Cubic'; n.t.links.new(suv, st.inputs[0])
     sc = n.t.nodes.new('ShaderNodeSeparateColor'); n.t.links.new(st.outputs[0], sc.inputs[0])
-    top = n.math('GREATER_THAN', s.outputs[2], .42)
-    hand, cuff = n.math('MULTIPLY', sc.outputs[0], top), n.math('MULTIPLY', sc.outputs[1], top)
-    both = n.math('MAXIMUM', hand, cuff)
-    body = glass(n, 1.45, .024)
-    # Lit from inside: the glass keeps its edge and its reflections, the middle fills with light.
+    on = n.math('MAXIMUM', glow, low)
+    rest_c = n.color(nite, rgb(T.YELLOW), rgb(T.INK, .8))
     lit_c = n.color(low, n.color(nite, rgb(T.PAPER), rgb(T.YELLOW)), rgb(T.SKY))
-    edge = n('ShaderNodeLayerWeight', {'Blend': .30}, out='Facing')
-    fill = n.math('MULTIPLY', n.math('MAXIMUM', glow, low), n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.math('POWER', edge, 2.0), .55)))
-    lit = n.add(n('ShaderNodeEmission', {'Color': lit_c, 'Strength': n.math('ADD', .95, n.math('MULTIPLY', nite, .35))}), n('ShaderNodeBsdfGlossy', {'Color': (.10, .10, .10, 1), 'Roughness': .02}))
-    body = n.shade(fill, body, lit)
-    # The hand turns yellow in the dark, and ink again when its note is lit.
-    hand_c = n.color(n.math('MULTIPLY', nite, n.math('SUBTRACT', 1.0, glow, True)), rgb(T.INK), rgb(T.YELLOW))
-    paint_c = n.color(cuff, hand_c, rgb(T.PAPER))
-    paint = n.add(n('ShaderNodeBsdfDiffuse', {'Color': paint_c}), n('ShaderNodeEmission', {'Color': paint_c, 'Strength': .35}))
-    paint = n.shade(.04, paint, n('ShaderNodeBsdfGlossy', {'Color': (1, 1, 1, 1), 'Roughness': .05}))
-    d = add(f'note{i}', dome.copy(), n.done(n.shade(both, body, paint)))
+    ground = n.color(on, rest_c, lit_c)
+    hand_c = n.color(n.math('MULTIPLY', nite, n.math('SUBTRACT', 1.0, on, True)), rgb(T.INK), rgb(T.YELLOW))
+    cuff_c = n.color(on, rgb(T.PAPER), hand_c)
+    c1 = n.color(sc.outputs[0], ground, hand_c); c2 = n.color(sc.outputs[1], c1, cuff_c)
+    power = n.math('ADD', .45, n.math('MULTIPLY', on, n.math('ADD', 1.25, n.math('MULTIPLY', nite, .9))))
+    card = n.done(n.add(n('ShaderNodeBsdfDiffuse', {'Color': c2}), n('ShaderNodeEmission', {'Color': c2, 'Strength': power})))
+    me = dome.copy(); d = add(f'note{i}', me, clear); me.materials.append(card)
+    for q in me.polygons:
+        if q.center.z < .03: q.material_index, q.use_smooth = 1, False
     d.location = (x, y, 0); domes.append((d, n.t))
-    f = add(f'foot{i}', foot.copy(), foot_mat); f.location = (x, y, 0)
-    L = bpy.data.lights.new(f'lamp{i}', 'POINT'); L.shadow_soft_size = .35; L.energy = 0
-    lo = bpy.data.objects.new(f'lamp{i}', L); lo.location = (x, y, TOPZ + .75); lo.visible_camera = lo.visible_transmission = lo.visible_glossy = False
+    L = bpy.data.lights.new(f'lamp{i}', 'POINT'); L.shadow_soft_size = .4; L.energy = 0
+    lo = bpy.data.objects.new(f'lamp{i}', L); lo.location = (x, y, TOPZ + .8); lo.visible_camera = lo.visible_transmission = lo.visible_glossy = False
     S.collection.objects.link(lo); lamps.append(L)
 
 # ---------------------------------------------------------------- marble
 bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=128, v_segments=64, radius=T.BALL)
 me = bpy.data.meshes.new('ball'); bm.to_mesh(me); bm.free()
-n = Nodes('ball'); ball = add('ball', me, n.done(glass(n, 1.5, .020)))
+n = Nodes('ball'); ball = add('ball', me, n.done(glass(n, 1.5, .020, lens=.95)))
 
 # ---------------------------------------------------------------- light: soft boxes that only the glass and the page can see
 def box(name, at, to, w, h, watt, color=(1, 1, 1)):
@@ -223,7 +245,8 @@ for f in want:
     cam.keyframe_insert('location', frame=f); cam.keyframe_insert('rotation_quaternion', frame=f)
     cam_d.dof.focus_distance, cam_d.dof.aperture_fstop = focus, .025 / blur
     cam_d.dof.keyframe_insert('focus_distance', frame=f); cam_d.dof.keyframe_insert('aperture_fstop', frame=f)
-    key_value(page_mat.node_tree, 'drawn', T.drawn(t), f); key_value(page_mat.node_tree, 'night', T.night(t), f)
+    key_value(voice_mat.node_tree, 'drawn', T.drawn(t), f); key_value(voice_mat.node_tree, 'nite', T.smooth((t - T.NIGHT) / .8), f)
+    key_value(page_mat.node_tree, 'night', T.night(t), f); key_value(under.t, 'rim', T.mix(.8, .35, T.smooth((t - T.NIGHT) / .8)), f)
     dim = T.smooth((t - T.NIGHT) / .7)
     for L, e in ((key, 2600), (strip, 700), (back, 700)):
         L.energy = e * T.mix(1, .16, dim); L.keyframe_insert('energy', frame=f)

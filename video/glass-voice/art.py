@@ -8,7 +8,8 @@ import timeline as T
 HERE = Path(__file__).parent
 APP = HERE / '../../apps/new-app'
 FONT = str(APP / 'assets/fonts/Karantina-Bold.ttf')
-heb = lambda s: s[::-1]                        # PIL draws left to right. Letters only, no digits.
+heb = lambda s: s[::-1]                        # letters only, no digits. BASIC: some machines turn Hebrew around by themselves
+face = lambda size: ImageFont.truetype(FONT, int(size), layout_engine=ImageFont.Layout.BASIC)
 
 def joints():
     """Reads the poses out of the app's own file, so the film and the app show the same hands."""
@@ -54,27 +55,26 @@ def page(px=300):
     back = sign(joints()['open'], 4096).split()[0]        # the teacher's hand, very large and faint, as the ground of the page
     big = int(17.5 * px); back = back.resize((big, big), Image.LANCZOS).rotate(-8, Image.BICUBIC)
     c = xy([2.0, -1.2]); faint = Image.new('L', (w, h)); faint.paste(back, (int(c[0] - big / 2), int(c[1] - big / 2)))
-    ink.paste(faint.point(lambda v: v * 40 // 255))
+    f = np.asarray(faint, float) / 255                    # a layer of cut paper: a little darker, with a soft shadow that falls to one side
+    small = faint.resize((w // 8, h // 8))
+    sh = Image.new('L', small.size); sh.paste(small, (int(px * .028), int(px * .034)))
+    sh = np.asarray(sh.filter(ImageFilter.GaussianBlur(px * .05)).resize((w, h), Image.BICUBIC), float) / 255
+    ink.paste(Image.fromarray(np.clip((f * .085 + (1 - f) * sh * .34) * 255, 0, 255).astype('uint8')))
     for i, (name, _, x, y, _) in enumerate(T.NOTES):      # one level for each note, with its name on the free side
         a, b = xy([-T.W / 2, y]), xy([T.W / 2, y])
-        di.rectangle([a[0], a[1] - px * .03, b[0], b[1] + px * .03], fill=255)
+        di.rectangle([a[0], a[1] - px * .024, b[0], b[1] + px * .024], fill=255)
         q = xy([-3.75 if x > 0 else 3.75, y + .04])
-        di.text(tuple(q), heb(name), font=ImageFont.truetype(FONT, int(px * 1.05)), fill=255, anchor='ms')
-    di.text(tuple(xy([0, 8.0])), heb('קול מפותח'), font=ImageFont.truetype(FONT, int(px * 1.55)), fill=255, anchor='mm')
+        di.text(tuple(q), heb(name), font=face(px * 1.05), fill=255, anchor='ms')
+    di.text(tuple(xy([0, 8.0])), heb('קול מפותח'), font=face(px * 1.55), fill=255, anchor='mm')
     a, b = xy([-3.9, -7.75]), xy([3.9, -9.05])            # the big button of the app, a slab cut by hand
     di.polygon([(a[0], a[1] + 20), (b[0] - 12, a[1]), (b[0], b[1] - 16), (a[0] + 18, b[1])], fill=255)
-    di.text(tuple(xy([0, -8.4])), heb('שרים'), font=ImageFont.truetype(FONT, int(px * 1.05)), fill=0, anchor='mm')
+    di.text(tuple(xy([0, -8.4])), heb('שרים'), font=face(px * 1.05), fill=0, anchor='mm')
     p, u = T.path(5200)
-    tan = np.gradient(p, axis=0); tan /= np.linalg.norm(tan, axis=1)[:, None]
-    nor = np.stack([-tan[:, 1], tan[:, 0]], 1)
-    dist = u * np.linalg.norm(np.diff(p, axis=0), axis=1).sum()
-    teeth = np.abs((dist / .56) % 2 - 1) * 2 - 1
-    z = p + nor * (teeth * .34)[:, None]
-    stroke(dl, xy(z), px * .40, 255)
+    stroke(dl, xy(p)[::12], px * 1.7, 255)               # the line itself is a real tube in the scene, this only says where it may show
     q = xy(p)
     for i in range(0, len(q) - 8, 8): stroke(dp, q[i:i + 9], px * 1.6, int(round(u[i] * 255)))
     for x, y in T.P:                                      # the paper is cut around every note
-        c = xy([x, y]); r = px * T.R * .86
+        c = xy([x, y]); r = px * T.R * 1.04
         dl.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=0)
     place = place.filter(ImageFilter.GaussianBlur(px * .06))
     return Image.merge('RGB', (ink, line, place))

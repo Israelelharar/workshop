@@ -29,6 +29,12 @@ jobs:
           n = max(1, min(20, int(os.environ['N']), len(f)))
           print('list=' + json.dumps([{'id': i, 'frames': ','.join(map(str, f[i::n]))} for i in range(n)]))
           P
+      - name: Blender, from its own site, checked. Once for all machines
+        run: |
+          for i in 1 2 3 4 5; do curl -fsSL -o /tmp/b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz" && break; sleep 20; done
+          echo "$BLENDER_SHA  /tmp/b.tar.xz" | sha256sum -c
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: blender, path: /tmp/b.tar.xz, retention-days: 1, compression-level: 0 }
   draw:
     needs: split
     runs-on: ubuntu-24.04
@@ -40,10 +46,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: Blender, from its own site, checked
-        run: |
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: blender, path: /tmp }
+      - run: |
           sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libsm6 libxkbcommon0 python3-pil python3-numpy > /dev/null
-          curl -fsSL --retry 5 -o /tmp/b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
           echo "$BLENDER_SHA  /tmp/b.tar.xz" | sha256sum -c
           tar -xf /tmp/b.tar.xz -C /tmp
       - run: python3 art.py /tmp/art
