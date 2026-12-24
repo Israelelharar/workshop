@@ -26,9 +26,9 @@ S.render.image_settings.color_depth = '16'
 S.view_settings.view_transform = 'Khronos PBR Neutral'
 S.view_settings.exposure = -.05
 c = S.cycles
-c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = 'CPU', int(SAMPLES), True, 0.012
+c.device, c.samples, c.use_adaptive_sampling, c.adaptive_threshold = 'CPU', int(SAMPLES), True, 0.014
 c.use_denoising, c.denoiser, c.denoising_input_passes, c.denoising_prefilter = True, 'OPENIMAGEDENOISE', 'RGB_ALBEDO_NORMAL', 'ACCURATE'
-c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.transparent_max_bounces = 24, 3, 6, 20, 16
+c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces, c.transparent_max_bounces = 16, 2, 5, 14, 12
 c.sample_clamp_indirect, c.sample_clamp_direct, c.blur_glossy = 6, 0, 0.3
 c.caustics_reflective = c.caustics_refractive = True
 
@@ -66,9 +66,11 @@ class Nodes:
 
 def glass(n, ior=1.46, spread=0.022, rough=0.0, tint=(1, 1, 1), lens=.86):
     """Glass that breaks light into colours: red, green and blue bend by a different amount. Lets most light through to the shadow."""
-    parts = [n('ShaderNodeBsdfGlass', {'Color': col, 'Roughness': rough, 'IOR': ior + d}) for col, d in
+    if not spread: g = n('ShaderNodeBsdfGlass', {'Color': (*tint, 1), 'Roughness': rough, 'IOR': ior})
+    else:
+      parts = [n('ShaderNodeBsdfGlass', {'Color': col, 'Roughness': rough, 'IOR': ior + d}) for col, d in
              (((tint[0], 0, 0, 1), -spread), ((0, tint[1], 0, 1), 0), ((0, 0, tint[2], 1), spread))]
-    g = n.add(n.add(parts[0], parts[1]), parts[2])
+      g = n.add(n.add(parts[0], parts[1]), parts[2])
     way = n('ShaderNodeLayerWeight', {'Blend': .5}, out='Facing')
     k = n.math('ADD', .16, n.math('MULTIPLY', n.math('POWER', n.math('SUBTRACT', 1.0, way), 1.9), lens))
     see = n('ShaderNodeBsdfTransparent', {'Color': n('ShaderNodeCombineColor', {0: k, 1: k, 2: k})})
@@ -116,7 +118,7 @@ def picture(name):
 # ---------------------------------------------------------------- the page of the app
 page_im, ground_im = picture('page.png'), picture('ground.png')
 LAST = (T.P[7][0], T.P[7][1], 0)
-def print_of_page(name, power=(.20, .50)):
+def print_of_page(name, power=(.20, .50), edge=False):
     """The page as it is printed: day and night, with the circle of dark that opens from the last note."""
     n = Nodes(name)
     pos = n('ShaderNodeNewGeometry', out='Position')
@@ -129,11 +131,15 @@ def print_of_page(name, power=(.20, .50)):
     night = n.value('night')
     far = n('ShaderNodeVectorMath', {0: pos, 1: LAST}, out='Value', operation='DISTANCE')
     dark = n.math('MULTIPLY', n.math('SUBTRACT', night, far), 9.0, True)
-    shade = n.math('ADD', n.math('MULTIPLY', hand[0], .17), n.math('MULTIPLY', hand[1], .55))
-    day_c = n.color(ink, n.color(shade, rgb(T.YELLOW), rgb('#8A4B00')), rgb(T.INK))
+    shade = n.math('ADD', n.math('MULTIPLY', hand[0], .62), n.math('MULTIPLY', hand[1], .80))
+    day_c = n.color(ink, n.color(shade, rgb(T.YELLOW), rgb('#D98200')), rgb(T.INK))
     night_c = n.color(ink, n.color(n.math('MULTIPLY', hand[0], .17), rgb(T.INK, .35), rgb('#D97A06')), rgb(T.YELLOW, .85))
     rim = n.math('MULTIPLY', n.math('SUBTRACT', 1.0, n.math('MULTIPLY', n.math('ABSOLUTE', n.math('SUBTRACT', night, far)), 2.6), True), n.math('GREATER_THAN', night, .05))
     col = n.color(dark, day_c, night_c)
+    if edge:                                    # under the thick glass, bands of ink and paper: only the edge of the slab shows them, broken into thin lines
+        w = n.math('FRACT', n.math('MULTIPLY', n.math('ADD', q.outputs[0], n.math('MULTIPLY', q.outputs[1], .8)), .34))
+        band = lambda a, b: n.math('MULTIPLY', n.math('GREATER_THAN', w, a), n.math('LESS_THAN', w, b))
+        col = n.color(band(.16, .30), n.color(band(.52, .60), col, rgb(T.PAPER)), n.color(dark, rgb(T.INK), rgb(T.YELLOW)))
     diff = n('ShaderNodeBsdfDiffuse', {'Color': col})
     glow = n.math('ADD', n.math('ADD', power[0], n.math('MULTIPLY', dark, power[1])), n.math('MULTIPLY', rim, 1.0))
     shine = n('ShaderNodeEmission', {'Color': n.color(n.math('MULTIPLY', rim, .8), col, rgb(T.PAPER)), 'Strength': glow})
@@ -146,7 +152,7 @@ add('page', slab('page', T.W, T.H, 1.15, -.02, 0, 0), page_mat, False)
 def plate(name, w, h, r, z0, z1, bevel, y, ior, spread):
     """Thick glass with the page printed on its underside."""
     n = Nodes(name); clear = n.done(glass(n, ior, spread))
-    n, face = print_of_page(name + ' print', (.30, .62)); under = n.done(face); prints.append(under)
+    n, face = print_of_page(name + ' print', (.34, .62), name == 'body'); under = n.done(face); prints.append(under)
     me = slab(name, w, h, r, z0, z1, bevel); ob = add(name, me, clear); me.materials.append(under); ob.location.y = y
     for q in me.polygons:
         flat = abs(q.normal.z) > .999
@@ -192,7 +198,7 @@ dome = lathe('dome', prof, 128)
 
 domes, lamps = [], []
 for i, (_, pose, x, y, _) in enumerate(T.NOTES):
-    n = Nodes(f'glass{i}'); clear = n.done(glass(n, 1.46, .026))
+    n = Nodes(f'glass{i}'); clear = n.done(glass(n, 1.46, 0))
     n = Nodes(f'note{i}')
     glow, low, nite = n.value('glow'), n.value('low'), n.value('nite')
     s = n.t.nodes.new('ShaderNodeSeparateXYZ'); n.t.links.new(n('ShaderNodeTexCoord', out='Object'), s.inputs[0])
@@ -208,7 +214,7 @@ for i, (_, pose, x, y, _) in enumerate(T.NOTES):
     cuff_c = n.color(on, rgb(T.PAPER), hand_c)
     # A thin ring of ink at the edge of the print. The glass pulls it up into a dark rim, so a clear note stands out from the page.
     away = n.math('SQRT', n.math('ADD', n.math('MULTIPLY', s.outputs[0], s.outputs[0]), n.math('MULTIPLY', s.outputs[1], s.outputs[1])))
-    ring = n.math('MULTIPLY', n.math('SUBTRACT', away, R * .775), 60.0, True)
+    ring = n.math('MULTIPLY', n.math('SUBTRACT', away, R * .745), 60.0, True)
     ground = n.color(ring, ground, n.color(nite, rgb(T.INK), n.color(on, rgb('#A85A00'), rgb(T.INK))))
     c1 = n.color(sc.outputs[0], ground, hand_c); c2 = n.color(sc.outputs[1], c1, cuff_c)
     power = n.math('ADD', .20, n.math('MULTIPLY', on, n.math('ADD', n.math('SUBTRACT', .62, n.math('MULTIPLY', low, .15)), n.math('MULTIPLY', nite, .42))))
