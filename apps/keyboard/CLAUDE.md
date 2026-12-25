@@ -3,7 +3,7 @@
 A personal Android keyboard. Read this before working on it, and keep the decisions log.
 
 ## Basics
-- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.2.1 (versionCode 38)
+- **Android package:** `il.elharar.keyboard` (never change) | **Now:** 5.3.0 (versionCode 39)
 - **Place of work:** the public repository `Israelelharar/workshop`, folder `apps/keyboard` (since 2026-12-23)
 - **Stack:** pure Kotlin `InputMethodService` with views drawn by hand. minSdk 26, target 34. No AndroidX in the APK, no libraries.
 
@@ -20,7 +20,7 @@ A personal Android keyboard. Read this before working on it, and keep the decisi
 ## Build and test
 Needs JDK 21 (with 17, three emoji tests fail: its `BreakIterator` splits emoji, Android's does not) and the Android SDK (`ANDROID_HOME`).
 ```sh
-./gradlew testDebugUnitTest       # 708 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
+./gradlew testDebugUnitTest       # 735 tests, about 5 minutes. Pictures of the screens: app/build/screenshots
 ./gradlew assembleRelease
 ```
 In the cloud: workflow `keyboard-apk` (tests and APK).
@@ -69,3 +69,5 @@ In the cloud: workflow `keyboard-apk` (tests and APK).
 - 2026-12-24 (5.1.1): on the pages of signs the globe goes to the Hebrew letters; on the letters it switches between the two languages.
 - 2026-12-24 (5.2.0): the credit meter counts by itself from the tokens each answer reports, because a normal Claude key can't read the balance, and an Admin key is too strong to ask for. It always says "about". New Claude models need a line in `Credit.PRICES`; without one they are reported as not counted, never guessed.
 - 2026-12-24 (5.2.1): a space after a sign typed on the signs page goes back to the letters (asked for by the owner). A space before the sign stays, because the owner writes " , ". A finger that lands while that space is still held is read on the letters.
+- 2026-12-25 (5.3.0): a word typed in the wrong language is only offered, never replaced by itself, and while it is on offer nothing is corrected or learned. The touches are forgotten when the language changes, because they were on the letters of the other one. After changing `WrongLang`, look at the rates `WrongLangTest` prints: typos must not be offered.
+- 2026-12-25 (5.3.0): signs said out loud are words too, so `Spoken` leaves a doubtful one as a word.

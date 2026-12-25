@@ -269,7 +269,7 @@ class SettingsActivity : Activity() {
         val c = applicationContext
         Thread {
             val s = try {
-                if (save) (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { AppBackup.write(c, prefs, it) }.let { if (it == 0) "הגיבוי נשמר" else if (it == 1) "הגיבוי נשמר, עם אפליקציה אחת" else "הגיבוי נשמר, עם $it אפליקציות" }
+                if (save) (c.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { AppBackup.told(AppBackup.write(c, prefs, it)) }
                 else AppBackup.told((c.contentResolver.openInputStream(uri) ?: throw java.io.IOException()).use { AppBackup.read(c, prefs, it) })
             } catch (_: Throwable) { if (save) "הגיבוי לא נשמר. אפשר לנסות מקום אחר" else "לא הצלחתי לקרוא את הקובץ" }
             runOnUiThread { toast(s); if (!isDestroyed) screen.returned() }

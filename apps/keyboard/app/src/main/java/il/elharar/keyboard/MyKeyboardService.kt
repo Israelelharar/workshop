@@ -183,6 +183,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     private var voice: VoiceInput? = null
     /** What was heard so far, as it stands in the field (it changes until the sentence ends). */
     private var voiceShown = ""
+    /** The language that is listened to (🌐 may change [lang] meanwhile), and the space a said sign took the place of. */
+    private var voiceLang = "he"
+    private var voiceTook = ""
     /** The app made our unfinished words final: they are taken out by hand before the better version is written. */
     private var voiceLoose = false
     /** The microphone key was tapped before the microphone was allowed: when, and in which app. */
@@ -267,7 +270,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
     internal fun railForTest() = rail
     internal fun overlayForTest() = overlay
     internal fun panelForTest() = panel
-    internal fun startVoiceSnapshotForTest() { voiceSnapshot = readField() }
+    internal fun startVoiceSnapshotForTest() { voiceSnapshot = readField(); voiceLang = lang }
     internal fun injectAiResultForTest(action: AiAction, text: String) {
         showAi(AiState.Result(action, text, readField()!!, action.replaces)); showContent(Content.TOOLS)
     }
@@ -415,7 +418,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val art = prefs.artOn && !(photoOn && BgImage.waiting(this)) // no drawing for a moment before the photo
         theme = Themes.withAccent(Themes.current(this, prefs.themeId, prefs.nightThemeId), prefs.accentColor)
             .let { if (prefs.contrast) Themes.strong(it) else if (art) it else it.copy(art = null) }
-        topBar.big = prefs.bigStrip; panel.big = prefs.bigStrip
+        topBar.big = prefs.bigStrip; panel.big = prefs.bigStrip; emojiPanel?.big = prefs.bigStrip
         kb.animations = prefs.animations; topBar.animations = prefs.animations; rail.animations = prefs.animations
         kb.keyShape = prefs.keyShape
         kb.theme = theme
@@ -529,7 +532,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val hintLang = when (hinted) { "en" -> "en"; "he", "iw" -> "he"; else -> null }
         if (fresh && hintLang == "en") englishField = true
         if (fresh) lang = if (englishField) "en" else hintLang ?: prefs.lastLang
-        lastAutocorrect = null; lastAutoSpace = false; glideWord = null; suppressAutocorrect = null
+        lastAutocorrect = null; lastAutoSpace = false; glideWord = null; suppressAutocorrect = null; strayWords.clear()
         glidePreview = null; glideSession++
         if (fresh) { kb.shiftState = 0; kb.cancelAll(keepTaps = onDigits && kb.layout == buildLayout()); showContent(Content.KEYS) }
         applySettings()
@@ -701,7 +704,11 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val ic = ic()
         when (key.code) {
             Codes.SHIFT -> { onShiftTap(); return }
-            Codes.SYMBOLS -> { setPage(Page.SYM1); return }
+            Codes.SYMBOLS -> {
+                // The word is decided while its letters are here: a comma from the next page corrects it too.
+                if (page == Page.ALPHA && typedWord.isNotEmpty() && lastSuggestTyped != typedWord) refreshStrip()
+                setPage(Page.SYM1); return
+            }
             Codes.ALPHA -> { setPage(Page.ALPHA); return }
             Codes.MORE_SYMBOLS -> { setPage(if (page == Page.SYM1) Page.SYM2 else Page.SYM1); return }
             Codes.LANG -> { switchLang(); return }
@@ -777,7 +784,14 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     /** Between the letters: Hebrew, English, Hebrew. From the signs or the numbers always to the Hebrew letters. */
     private fun switchLang() {
-        lang = if (page != Page.ALPHA || lang != "he") "he" else "en"
+        val to = if (page != Page.ALPHA || lang != "he") "he" else "en"
+        if (to != lang && page == Page.ALPHA) strayBeforeSwitch()
+        toLang(to)
+    }
+
+    private fun toLang(to: String) {
+        if (to != lang) resetTaps() // they were on the letters of the other language
+        lang = to
         if (!englishField) prefs.lastLang = lang
         kb.shiftState = 0
         page = Page.ALPHA
@@ -818,12 +832,12 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     /** A comma or question mark ends a word just like a space does. Not a period after Latin letters: "ynet." may become an address. */
     private fun correctBefore(ic: InputConnection, mark: String): Boolean {
-        if (!prefs.autocorrect || !suggestionsOn() || page != Page.ALPHA || mark !in listOf(",", "?", "!", ".") || mark == "." && lang == "en") return false
+        if (!prefs.autocorrect || !suggestionsOn() || page != Page.ALPHA && page != Page.SYM1 && page != Page.SYM2 || mark !in listOf(",", "?", "!", ".") || mark == "." && lang == "en") return false
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return false
         val word = TextTools.wordBefore(before)
         if (word.isEmpty() || word == suppressAutocorrect || TextTools.inAddress(before, word) || insideWord(ic, word)) return false
         val (prev2, prev) = TextTools.previousWords(before.dropLast(word.length))
-        val fix = (if (lastSuggestTyped == word) lastSuggest else suggester.suggest(word, lang, 4, prev, traceFor(word), prev2))?.autocorrect ?: return false
+        val fix = (if (lastSuggestTyped == word) lastSuggest else suggester.suggest(word, lang, 4, prev, if (page == Page.ALPHA) traceFor(word) else null, prev2))?.autocorrect ?: return false
         if (fix == word) return false
         ic.beginBatchEdit()
         ic.deleteSurroundingText(word.length, 0)
@@ -845,6 +859,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         tip = null; offer = null; notice = null
         val letter = text.length == 1 && Character.isLetter(text[0])
         val punct = text.length == 1 && text[0] in ".,?!:;"
+        if (!letter && !lastAutoSpace && !glideWasLast && strayMark(ic, text)) return
         if (punct && !lastAutoSpace && !glideWasLast && correctBefore(ic, text)) return
         if (!letter) resetTaps()
         else if (typedWord == tapsWord) { tapsWord += text; addTap(text) }
@@ -894,6 +909,11 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
                 else if (!glided && suggestionsOn() && page == Page.ALPHA) suggester.suggest(word, lang, 4, c1, trace, c2) else null
             val literal = TextTools.inAddress(before, word)
             val auto = if (prefs.autocorrect && suggestionsOn() && word != suppressAutocorrect && !literal) res?.autocorrect else null
+            if (expansion == null && !glided && !literal && strayWord(word, before, trace, res)) {
+                ic.commitText(" ", 1)
+                lastAutocorrect = null; lastAutoSpace = false; lastSpaceTime = now
+                afterEdit(); return
+            }
             val replacement = expansion ?: auto
             learnAim()
             val meant = replacement ?: word
@@ -926,14 +946,17 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             if (learning() && fieldKind == FieldKind.TEXT && !literal) learn(word, prev, keep = word == suppressAutocorrect)
             stats.word()
         }
+        val stray = word.isEmpty() && strayRun(before)
         lastAutocorrect = null
         // Double space -> ". "
         if (prefs.doubleSpacePeriod && now - lastSpaceTime < 600 && before.length >= 2 && before.last() == ' ' &&
             before[before.length - 2].let { Character.isLetterOrDigit(it) }) {
             ic.beginBatchEdit(); ic.deleteSurroundingText(1, 0); ic.commitText(". ", 1); ic.endBatchEdit()
+            if (stray) strayWords[strayWords.size - 1] = strayWords.last().let { (a, b) -> a.dropLast(1) + ". " to b.dropLast(1) + ". " }
             lastSpaceTime = 0
         } else {
             ic.commitText(" ", 1)
+            if (stray) strayWords += " " to " "
             lastSpaceTime = now
         }
         lastAutoSpace = false
@@ -945,6 +968,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (!learning() || fieldKind != FieldKind.TEXT) return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         val w = TextTools.wordBefore(before)
+        if (w == strayLast.first && strayLast.second != null) return // "akti"
         if (w.isNotEmpty() && !TextTools.inAddress(before, w) && !insideWord(ic, w)) learn(w, TextTools.previousWord(before.dropLast(w.length)))
     }
 
@@ -1377,12 +1401,18 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             val d = SmartChips.emailDomains(before)
             if (d.isNotEmpty()) return listOf(toolsIcon()) + d.map { dom -> BarItem("@$dom", style = BarStyle.CHIP) { completeDomain(dom, before) } }
         }
-        if (!suggestionsOn() || page != Page.ALPHA) return emptyList()
+        if (!suggestionsOn()) return emptyList()
+        if (page != Page.ALPHA) return if (strayRun(before)) strayOffer() else emptyList()
         val word = typedWord
         glidePreview?.let { return slots(it, null, null) {} }
         if (glideWord != null && word == glideWord && glideAlternatives.isNotEmpty()) {
             val alts = glideAlternatives
             return slots(alts.getOrNull(0), alts.getOrNull(1), alts.getOrNull(2)) { picked -> replaceGlide(picked) }
+        }
+        // (After 🌐 the letters before the cursor are still those of the other language.)
+        if ((word.isEmpty() || strayTo == lang) && strayRun(before)) {
+            lastSuggest = null; lastSuggestTyped = ""
+            return strayOffer()
         }
         if (word.isEmpty()) {
             lastSuggest = null; lastSuggestTyped = ""
@@ -1404,6 +1434,9 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         val res = suggester.suggest(word, lang, 4, prev, traceFor(word), prev2)
         lastSuggest = res; lastSuggestTyped = word
         val auto = if (prefs.autocorrect && word != suppressAutocorrect && !TextTools.inAddress(before, word)) res.autocorrect else null
+        strayRead(word, before, traceFor(word), res, typing = true)?.let { meant ->
+            return listOf(toolsIcon(), BarItem("\"$word\"", style = BarStyle.WORD, weight = 0.7f) { strayWords.clear(); keepTyped(word) }, strayChip(word, meant))
+        }
         val list = res.words.toMutableList()
         var typedSlot: String? = null
         val best: String?
@@ -1413,6 +1446,96 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         }.toMutableList()
         SmartChips.emojiFor(word)?.let { e -> if (items.isNotEmpty()) items += BarItem(e, style = BarStyle.WORD) { addEmojiAfterWord(e) } }
         return items
+    }
+
+    // ---- the wrong language (see [WrongLang]) ----
+    private val wrongLang by lazy { WrongLang(suggester) }
+    /** What was written in the wrong language right before the cursor, piece by piece: as it stands, and as it was meant. */
+    private val strayWords = ArrayList<Pair<String, String>>()
+    private var strayTo = "he"
+    /** The last word that was looked at (typed, meant): the page of signs has no letters to read it from again. */
+    private var strayLast: Pair<String, String?> = "" to null
+
+    /** True while [before] still ends with [strayWords]; otherwise they are forgotten. */
+    private fun strayRun(before: String): Boolean {
+        if (strayWords.isEmpty()) return false
+        val run = strayWords.joinToString("") { it.first }
+        if (!before.endsWith(run.takeLast(24))) strayWords.clear() // (only the end of the text is read; the chip checks all of it)
+        return strayWords.isNotEmpty()
+    }
+
+    /** What the word right before the cursor was meant to be in the other language, or null. [before] ends with it. */
+    private fun strayRead(word: String, before: String, trace: TouchTrace?, here: Suggestions?, typing: Boolean, sure: Boolean = false): String? {
+        if (!prefs.wrongLang || !suggestionsOn() || fontSendOn || search != Search.NONE || word == suppressAutocorrect || TextTools.inAddress(before, word)) return null
+        if (page != Page.ALPHA) return strayLast.second?.takeIf { strayLast.first == word }
+        val to = if (lang == "en") "he" else "en"
+        val run = strayRun(before.dropLast(word.length)) && strayTo == to
+        val meant = if (trace == null) null else {
+            val a = aim()
+            val at = if (a == null) trace.points else trace.points.map { p -> p?.let { GlideDecoder.Pt(it.x - a.allX, it.y - a.allY) } }
+            wrongLang.read(word, lang, at, { kb.lettersOf(Layouts.forLang(to, prefs.numberRow, fieldKind, prefs.deleteTop)) }, here, typing, run || sure)
+        }
+        return (if (meant != null && to == "en" && prefs.autoCap && before.dropLast(word.length).trimEnd().let { it.isEmpty() || !run && it.last() in ".!?" }) meant.replaceFirstChar { it.uppercase() } else meant).also { strayLast = word to it }
+    }
+
+    /** The word is finished. True = it was in the wrong language: it is left as it is (not corrected, not learned) and offered. */
+    private fun strayWord(word: String, before: String, trace: TouchTrace?, here: Suggestions?, end: String = " "): Boolean {
+        // After 🌐: the word is on offer already, and only its end is new.
+        if (strayTo == lang && strayRun(before)) { strayWords += end to end; return true }
+        val meant = strayRead(word, before, trace, here, typing = false)
+        if (meant == null) { strayWords.clear(); return false }
+        strayRun(before.dropLast(word.length))
+        strayTo = if (lang == "en") "he" else "en"
+        strayWords += word + end to meant + end
+        return true
+    }
+
+    /** A sign, a digit or an emoji behind the word, or behind what is on offer already. */
+    private fun strayMark(ic: InputConnection, mark: String): Boolean {
+        val ends = mark.length == 1 && mark[0] in ".,?!:;"
+        if (strayWords.isEmpty() && !(ends && prefs.wrongLang && suggestionsOn())) return false
+        val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return false
+        val word = TextTools.wordBefore(before)
+        if (word.isEmpty() && strayRun(before)) {
+            strayWords += mark to mark; typedWord = ""; resetTaps()
+            ic.commitText(mark, 1); afterEdit(); return true
+        }
+        if (word.isEmpty() || !ends || word in suggester.shortcuts || insideWord(ic, word)) return false
+        if (!strayWord(word, before, traceFor(word), if (lastSuggestTyped == word) lastSuggest else suggester.suggest(word, lang, 4), mark)) return false
+        typedWord = ""; resetTaps(); lastAutoSpace = false
+        ic.commitText(mark, 1); afterEdit()
+        return true
+    }
+
+    /** 🌐 in the middle of a word that says nothing: probably noticed just now. */
+    private fun strayBeforeSwitch() {
+        val word = typedWord
+        if (word.length < 2 || suggester.isKnown(word, lang)) return
+        val before = ic()?.getTextBeforeCursor(64, 0)?.toString() ?: return
+        if (!before.endsWith(word)) return
+        val meant = strayRead(word, before, traceFor(word), if (lastSuggestTyped == word) lastSuggest else null, typing = false, sure = true) ?: return
+        strayTo = if (lang == "en") "he" else "en"
+        strayWords += word to meant
+    }
+
+    private fun strayOffer() = listOf(toolsIcon(), strayChip(null, null), BarItem(icon = "close", style = BarStyle.ICON) { strayWords.clear(); refreshStrip() })
+
+    /** "שלום מה": puts it in place of what was written, and goes on in that language. [word] = the one being typed. */
+    private fun strayChip(word: String?, meant: String?): BarItem {
+        val old = strayWords.joinToString("") { it.first } + (word ?: ""); val new = strayWords.joinToString("") { it.second } + (meant ?: "")
+        val to = if (word == null) strayTo else if (lang == "en") "he" else "en"
+        val shown = new.trim().let { if (it.length > 26) "…" + it.takeLast(25).trimStart() else it }
+        return BarItem(shown, "lang", BarStyle.CHIP_ACCENT, weight = 1.5f, say = (if (to == "he") "להחליף לעברית: " else "להחליף לאנגלית: ") + new.trim()) {
+            val ic = ic()
+            if (ic != null && ic.getTextBeforeCursor(old.length, 0)?.toString() == old) {
+                ic.beginBatchEdit(); ic.deleteSurroundingText(old.length, 0); ic.commitText(new, 1); ic.endBatchEdit()
+                undo.recordReplace(old, new)
+                clearTransient(); typedWord = ""; resetTaps(); lastAutoSpace = false
+            }
+            strayWords.clear()
+            if (lang != to) toLang(to)
+            afterEdit()
+        }
     }
 
     /** Shows the toolbar (emoji, clipboard, mic, tools...) instead of suggestions. */
@@ -1667,7 +1790,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
             Content.EMOJI -> {
                 val ep = emojiPanel ?: run {
                     val d = emojiData ?: EmojiData.load(this).also { emojiData = it }
-                    EmojiPanel(this, d, prefs).also { it.listener = this; it.isHapticFeedbackEnabled = prefs.vibrate; emojiPanel = it }
+                    EmojiPanel(this, d, prefs).also { it.listener = this; it.big = prefs.bigStrip; it.isHapticFeedbackEnabled = prefs.vibrate; emojiPanel = it }
                 }
                 ep.theme = theme; ep.panelHeight = h
                 ep.bgImage = kb.bgImage; ep.bgOffsetY = topBar.barHeight()
@@ -2199,7 +2322,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (search == Search.TRANSLATE) closeTranslate() else { search = Search.NONE; searchBuf.setLength(0) }
         if (contentMode != Content.KEYS) showContent(Content.KEYS)
         clearTransient()
-        voiceSnapshot = readField(); voiceShown = ""; voiceLoose = false
+        voiceSnapshot = readField(); voiceShown = ""; voiceLoose = false; voiceLang = lang
         val online = lang in prefs.voiceOnline.split(',')
         if (online || !v.onDevice) tellOnline()
         v.start(lang, online)
@@ -2266,10 +2389,16 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
         if (sensitive || search != Search.NONE) return false
         val ic = ic() ?: return false
         if (!(if (voiceShown.isEmpty()) sameField(s) else voiceStillThere(s))) return false
-        val out = (if (s.before.isNotEmpty() && !s.before.last().isWhitespace()) " " else "") + text
+        val lines = (editorInfo()?.inputType ?: 0) and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        val said = if (prefs.voiceMarks) Spoken.marks(text, voiceLang, lines, s.before.isNotBlank()) else text
+        // "שלום " + "סימן שאלה": the sign takes the place of the space (or of the recognizer's own dot) before it.
+        val takes = if (last && prefs.voiceMarks && Spoken.sticks(said) && s.selected.isEmpty() && s.before.length > 1 && (s.before.last() == ' ' || said[0] != '\n' && s.before.last() in ".,")) 1 else 0
+        val out = (if (s.before.isNotEmpty() && !s.before.last().isWhitespace() && !Spoken.sticks(said)) " " else "") + said
         ic.beginBatchEdit()
         // (Deleting skips composing text, so it must not be composing any more.)
         if (voiceLoose && voiceShown.isNotEmpty()) { ic.finishComposingText(); ic.deleteSurroundingText(voiceShown.length, 0) }
+        if (takes > 0) { ic.setComposingText("", 1); ic.finishComposingText(); ic.deleteSurroundingText(takes, 0) }
+        voiceTook = s.before.takeLast(takes)
         if (last) ic.commitText(out, 1) else ic.setComposingText(out, 1)
         ic.endBatchEdit()
         voiceLoose = false
@@ -2286,7 +2415,7 @@ class MyKeyboardService : InputMethodService(), KeyboardListener, EmojiListener,
 
     override fun onFinal(text: String): Unit = safe("voice") {
         val s = voiceSnapshot ?: return@safe
-        if (writeVoice(text, last = true)) undo.recordReplace(s.selected, voiceShown)
+        if (writeVoice(text, last = true)) undo.recordReplace(voiceTook + s.selected, voiceShown)
         else { toast("הטקסט בשדה השתנה בזמן ההאזנה - התוצאה לא הוכנסה"); voice?.stop() }
         voiceShown = ""; voiceLoose = false; voiceSnapshot = null
         afterEdit()

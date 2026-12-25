@@ -59,6 +59,7 @@ object SettingsIndex {
         Entry(Cat.TYPING, "long_press", "זמן לחיצה ארוכה", "החזקה מהירות זמן long press"),
 
         Entry(Cat.WORDS, "suggestions", "הצעות מילים", "השלמה ניבוי suggestions prediction פס הצעות"),
+        Entry(Cat.WORDS, "wrong_lang", "שפה לא נכונה", "גלובוס עברית אנגלית בטעות ג'יבריש החלפת שפה akuo"),
         Entry(Cat.WORDS, "autocorrect", "תיקון אוטומטי", "שגיאות כתיב איות תיקונים autocorrect"),
         Entry(Cat.WORDS, "learn", "ללמוד מהכתיבה שלי", "למידה מילים אישי learn המילה הבאה"),
         Entry(Cat.WORDS, "dict", "מילון מובנה", "מילים dictionary עברית אנגלית"),
@@ -78,6 +79,7 @@ object SettingsIndex {
         Entry(Cat.FEEL, "volume", "עוצמת הצליל", "ווליום volume חזק חלש קול"),
         Entry(Cat.FEEL, "voice", "הקלדה קולית", "מיקרופון הכתבה דיבור voice mic הרשאה להקליט"),
 
+        Entry(Cat.FEEL, "voice_marks", "סימנים בדיבור", "פיסוק הקלטה מיקרופון פסיק נקודה סימן שאלה שורה חדשה הכתבה"),
         Entry(Cat.FEEL, "voice_long", "להמשיך להקשיב בין משפטים", "הקלטה ארוכה רצופה מיקרופון נעצר דיבור"),
 
         Entry(Cat.FX, "fx", "אפקט בלחיצה", "אפקטים ניצוצות בועות קוביות קונפטי ברק לבבות דיו פיקסלים כוכבים אש חלקיקים effects הנפשה"),

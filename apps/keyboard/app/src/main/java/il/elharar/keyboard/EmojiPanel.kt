@@ -455,13 +455,18 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
     private var cell = 0f
     private var contentH = 0f
     private var scrollY0 = 0f
-    private val topH = 40 * dp
-    private val barH = 46 * dp
-    private val inlineHead = 30 * dp
+    /** Larger emoji, words and icons; the header and the bar grow a little. */
+    var big = false; set(v) { if (field != v) { field = v; relayout(); nodes?.changed(); invalidate() } }
+    private val grow get() = if (big) 1.2f else 1f
+    private val topH get() = (if (big) 46 else 40) * dp
+    private val barH get() = (if (big) 54 else 46) * dp
+    private val inlineHead get() = 30 * dp * grow
 
     /** A round / pill button of the header or the bottom bar. */
     private class Spot(val id: String, val icon: String?, val label: String, val rect: RectF, val shown: String = "")
     private val spots = ArrayList<Spot>()
+    /** The words of the bottom bar are all as large as the longest of them can be. */
+    private var barText = 0f
 
     private var downX = 0f; private var downY = 0f; private var lastY = 0f; private var dragging = false
     private var pointer = -1
@@ -527,15 +532,15 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
     fun open(t: Tab) { tab = t; scroller.forceFinished(true); scrollY0 = 0f; rebuild() }
     fun enter() = entrance.start(Draw.animates(this, prefs.animations))
 
-    private fun pillFont() { text.typeface = if (tab == Tab.FACES) Typeface.DEFAULT else medium; text.textSize = (if (tab == Tab.FACES) 15f else 14f) * dp }
+    private fun pillFont() { text.typeface = if (tab == Tab.FACES) Typeface.DEFAULT else medium; text.textSize = (if (tab == Tab.FACES) 15f else 14f) * dp * grow }
 
     private fun relayout() {
         if (width == 0 || height == 0) return
-        cols = max(8, (width / (56 * dp)).toInt())
+        cols = max(if (big) 6 else 8, (width / ((if (big) 66 else 56) * dp)).toInt())
         val side = 6 * dp
         cell = (width - 2 * side) / cols
-        glyph.textSize = min(cell * 0.62f, 32 * dp)
-        val pad = 10 * dp; val gap = 8 * dp; val ph = 42 * dp
+        glyph.textSize = min(cell * 0.62f, 32 * dp * grow)
+        val pad = 10 * dp; val gap = 8 * dp; val ph = 42 * dp * grow
         var y = 0f
         for ((i, s) in sections.withIndex()) {
             s.top = y
@@ -583,6 +588,8 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
         spots += Spot("abc", null, "חזרה לאותיות", RectF(0f, y, end, height.toFloat()), "אבג")
         val cats = if (tab == Tab.EMOJI) sections.filter { it.id != "Most" }.map { it.id } else sections.map { it.id }
         val cw = (width - 2 * end) / max(1, cats.size)
+        text.typeface = medium; text.textSize = 13 * dp * grow; barText = text.textSize
+        if (tab != Tab.EMOJI && cats.isNotEmpty()) barText = (barText * min(1f, (cw - 6 * dp) / cats.maxOf { text.measureText(it) })).coerceAtLeast(10.5f * dp)
         // First category on the right for the Hebrew tabs' words; emoji categories in the same direction.
         for ((i, id) in cats.withIndex()) {
             val r = width - end - i * cw
@@ -631,7 +638,7 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
         for (s in sections) {
             if (s.bottom < scrollY0 || s.top > scrollY0 + gridH()) continue
             if (s.head > 0f) {
-                text.typeface = bold; text.textSize = 13f * dp; text.color = colors.soft; text.textAlign = Paint.Align.RIGHT
+                text.typeface = bold; text.textSize = 13f * dp * grow; text.color = colors.soft; text.textAlign = Paint.Align.RIGHT
                 c.drawText(s.title, width - 14 * dp, Draw.base(s.top + s.head * 0.55f, text), text); text.textAlign = Paint.Align.CENTER
             }
             val rects = s.rects
@@ -690,7 +697,7 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
     private fun drawTop(c: Canvas, cur: Section?) {
         val u = colors
         if (scrollY0 > 1f) { paint.color = u.line; c.drawRect(0f, topH - max(1f, dp / 2), width.toFloat(), topH, paint) }
-        text.typeface = bold; text.textSize = 13.5f * dp; text.color = u.soft; text.textAlign = Paint.Align.RIGHT
+        text.typeface = bold; text.textSize = 13.5f * dp * grow; text.color = u.soft; text.textAlign = Paint.Align.RIGHT
         val first = spots.first { it.id == "tab:EMOJI" }.rect; val last = spots.first { it.id == "tab:PHRASES" }.rect
         // On a narrow keyboard the title keeps clear of the tabs.
         if (cur != null) c.drawText(Draw.fitWords(cur.title, titleRoom(), text), width - 14 * dp, Draw.base(topH / 2 + dp, text), text)
@@ -698,14 +705,14 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
         pr.set(first.left, first.top, last.right, last.bottom); surface.card(c, pr, pr.height() / 2, theme)
         for (s in spots) when {
             s.id == "search" -> { surface.card(c, s.rect, s.rect.height() / 2, theme); if (s === pressedSpot) surface.fill(c, s.rect, s.rect.height() / 2, u.pressed)
-                Icons.draw(c, "search", s.rect.centerX(), s.rect.centerY(), 18 * dp, u.ink) }
+                Icons.draw(c, "search", s.rect.centerX(), s.rect.centerY(), 18 * dp * grow, u.ink) }
             s.id.startsWith("tab:") -> {
                 val on = s.id == "tab:$tab"
                 pr.set(s.rect); pr.inset(2 * dp, 2 * dp)
                 if (on) surface.accent(c, pr, pr.height() / 2, u) else if (s === pressedSpot) surface.fill(c, pr, pr.height() / 2, u.pressed)
                 val fg = if (on) u.onAccent else u.ink
-                if (s.id == "tab:FACES") { text.typeface = Typeface.DEFAULT_BOLD; text.textSize = 13 * dp; text.color = fg; c.drawText("^_^", s.rect.centerX(), Draw.base(s.rect.centerY(), text) + dp, text) }
-                else Icons.draw(c, s.icon!!, s.rect.centerX(), s.rect.centerY(), 18 * dp, fg)
+                if (s.id == "tab:FACES") { text.typeface = Typeface.DEFAULT_BOLD; text.textSize = 13 * dp * grow; text.color = fg; c.drawText("^_^", s.rect.centerX(), Draw.base(s.rect.centerY(), text) + dp, text) }
+                else Icons.draw(c, s.icon!!, s.rect.centerX(), s.rect.centerY(), 18 * dp * grow, fg)
             }
         }
     }
@@ -724,7 +731,7 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
             val f = if (animating) ((SystemClock.uptimeMillis() - hiAt) / 160f).coerceIn(0f, 1f) else 1f
             hiX = hiFrom + (hiTo - hiFrom) * (1f - (1f - f) * (1f - f))
             if (f < 1f) postInvalidateOnAnimation()
-            val hw = if (tab == Tab.EMOJI) min(18 * dp, active.rect.width() / 2 - dp) else { text.typeface = medium; text.textSize = 13 * dp; min(text.measureText(active.shown) / 2 + 11 * dp, active.rect.width() / 2 - 2 * dp) }
+            val hw = if (tab == Tab.EMOJI) min(18 * dp, active.rect.width() / 2 - dp) else { text.typeface = medium; text.textSize = barText; min(text.measureText(active.shown) / 2 + 11 * dp, active.rect.width() / 2 - 2 * dp) }
             pr.set(hiX - hw, top + barH / 2 - 15 * dp, hiX + hw, top + barH / 2 + 15 * dp)
             surface.fill(c, pr, 11 * dp, KeyboardView.withAlpha(theme.accent, if (theme.light) 0x30 else 0x42))
         }
@@ -734,13 +741,13 @@ class EmojiPanel(context: Context, private val data: EmojiData, private val pref
                 s.id.startsWith("cat:") -> {
                     if (s === pressedSpot && !on) { pr.set(cx - 16 * dp, cy - 15 * dp, cx + 16 * dp, cy + 15 * dp); surface.fill(c, pr, 11 * dp, u.pressed) }
                     val color = if (on) u.accentInk else u.soft
-                    if (s.icon != null) Icons.draw(c, s.icon, cx, cy, 20 * dp, color, filled = on && s.icon == "heart")
-                    else { text.typeface = medium; text.textSize = 13 * dp; text.color = color; c.drawText(Draw.fitStart(s.shown, s.rect.width() - 6 * dp, text), cx, Draw.base(cy, text), text) }
+                    if (s.icon != null) Icons.draw(c, s.icon, cx, cy, 20 * dp * grow, color, filled = on && s.icon == "heart")
+                    else { text.typeface = medium; text.textSize = barText; text.color = color; c.drawText(Draw.fitWords(s.shown, s.rect.width() - 6 * dp, text), cx, Draw.base(cy, text), text) }
                 }
                 s.id == "abc" || s.id == "del" -> {
                     if (s === pressedSpot) { pr.set(cx - 20 * dp, cy - 16 * dp, cx + 20 * dp, cy + 16 * dp); surface.fill(c, pr, 11 * dp, u.pressed) }
-                    if (s.icon != null) Icons.draw(c, s.icon, cx, cy, 22 * dp, u.ink)
-                    else { text.typeface = bold; text.textSize = 14.5f * dp; text.color = u.ink; c.drawText(s.shown, cx, Draw.base(cy, text), text) }
+                    if (s.icon != null) Icons.draw(c, s.icon, cx, cy, 22 * dp * grow, u.ink)
+                    else { text.typeface = bold; text.textSize = 14.5f * dp * grow; text.color = u.ink; c.drawText(s.shown, cx, Draw.base(cy, text), text) }
                 }
             }
         }

@@ -474,6 +474,7 @@ class WordsScreen(a: SettingsActivity) : Screen(a, Cat.WORDS) {
         card {
             toggle("suggestions", "שלוש הצעות מעל המקלדת", prefs.suggestions) { prefs.suggestions = it }
             toggle("autocorrect", "ברווח. מחיקה מיד אחריו מבטלת את התיקון", prefs.autocorrect) { prefs.autocorrect = it }
+            toggle("wrong_lang", "התחלתם בשפה הלא נכונה? המילה הנכונה מוצעת מעל המקלדת", prefs.wrongLang) { prefs.wrongLang = it }
             toggle("learn", "מציע גם את המילה הבאה לפי ההרגלים שלך", prefs.learnWords) { prefs.learnWords = it }
             toggle("dict", "62,000 מילים בעברית, 40,000 באנגלית", prefs.builtinDict) { prefs.builtinDict = it }
         }
@@ -602,7 +603,10 @@ class FeelScreen(a: SettingsActivity) : Screen(a, Cat.FEEL) {
             note(if (v.onDevice && prefs.voiceOnline.isEmpty()) "הזיהוי נעשה בטלפון כשהוא תומך בשפה. אחרת ההקלטה עוברת לשירות הדיבור של הטלפון, דרך האינטרנט."
                 else "ההקלטה עוברת לשירות הדיבור של הטלפון (בדרך כלל של Google), שעשוי להשתמש באינטרנט.")
         }
-        card { toggle("voice_long", "ההקלטה נעצרת לבד כשיש שקט, או בלחיצה על \"עצירה\"", prefs.voiceLong) { prefs.voiceLong = it } }
+        card {
+            toggle("voice_long", "ההקלטה נעצרת לבד כשיש שקט, או בלחיצה על \"עצירה\"", prefs.voiceLong) { prefs.voiceLong = it }
+            toggle("voice_marks", "אומרים \"פסיק\", \"סימן שאלה\" או \"שורה חדשה\", והסימן נכתב", prefs.voiceMarks) { prefs.voiceMarks = it }
+        }
     }
 
     /** A taste of the chosen strength (the same effects the keyboard plays). */
@@ -905,7 +909,7 @@ class BackupScreen(a: SettingsActivity) : Screen(a, Cat.BACKUP) {
     override fun build() {
         body.addView(FrameLayout(ui.ctx).apply { addView(CapIcon(ui, Cat.BACKUP.icon, Cat.BACKUP.color, ui.dp(76)), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)) }, top(20))
         section(SettingsIndex.title("backup"), null, "backup") {
-            action("הכול בקובץ אחד: המילים שנלמדו, הקיצורים, הכפתורים שלך, העיצובים שהמצאת והאפליקציות הקטנות. בוחרים איפה לשמור, למשל ב-Drive. לא נכנסים: מה שרשמת בתוך האפליקציות, ותמונות מ\"היצירות שלי\".", ui.button("שמירה לקובץ", Ui.Kind.PRIMARY, "box") { a.saveBackup() })
+            action("הכול בקובץ אחד: המילים שנלמדו, הקיצורים, הכפתורים שלך, העיצובים שהמצאת, האפליקציות הקטנות, והציורים והתמונות מ\"היצירות שלי\". בוחרים איפה לשמור, למשל ב-Drive. לא נכנס: מה שרשמת בתוך האפליקציות.", ui.button("שמירה לקובץ", Ui.Kind.PRIMARY, "box") { a.saveBackup() })
             action("או כטקסט, בלי האפליקציות. שולחים בהודעה לעצמך.", ui.button("גיבוי ושיתוף", icon = "out") {
                 a.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Backup.export(a, prefs))
                     .putExtra(Intent.EXTRA_SUBJECT, "גיבוי מקלדת שלי"), "איפה לשמור את הגיבוי?"))

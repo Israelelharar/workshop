@@ -308,6 +308,13 @@ class KeyboardView(context: Context, private val overlay: PreviewOverlay?) : Vie
         return m.also { if (it.isNotEmpty()) centersCache = it }
     }
 
+    /** Where the letters of another language would be if [l] came up now, in the units of [letterCenters]. */
+    fun lettersOf(l: Layout): Map<Char, GlideDecoder.Pt> {
+        if (geometryDirty) computeGeometry()
+        if (rowHeight <= 0 || width <= 0 || !layout.isAlpha) return emptyMap()
+        return WrongLang.centers(l, layout.units, layout.rows.indices.map { (rowTops[it] + rowTops[it + 1]) / 2f / rowHeight })
+    }
+
     /** Center of the key that outputs [c] (for glide decoding). */
     fun keyCenters(): Map<Char, GlideDecoder.Pt> {
         if (geometryDirty) computeGeometry()

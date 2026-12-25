@@ -33,6 +33,9 @@ class Prefs(context: Context) {
     /** The microphone goes on listening after each sentence, until it is quiet or the user stops it. */
     var voiceLong get() = b("voice_long", true); set(v) = sp.edit().putBoolean("voice_long", v).apply()
 
+    /** Dictation: "פסיק" and "שורה חדשה" are written as signs ([Spoken]). */
+    var voiceMarks get() = b("voice_marks", true); set(v) = sp.edit().putBoolean("voice_marks", v).apply()
+
     /**
      * "Large and clear" in one tap. What it changed is remembered in "easy_was", and turning it off puts that back - except
      * for what the user has changed by hand since.
@@ -107,6 +110,8 @@ class Prefs(context: Context) {
     var learnAim get() = b("learn_aim", true); set(v) = sp.edit().putBoolean("learn_aim", v).apply()
     var builtinDict get() = b("builtin_dict", true); set(v) = sp.edit().putBoolean("builtin_dict", v).apply()
     var autocorrect get() = b("autocorrect", true); set(v) = sp.edit().putBoolean("autocorrect", v).apply()
+    /** "ajyu" -> "שלום": offer what a word typed in the wrong language was meant to be ([WrongLang]). */
+    var wrongLang get() = b("wrong_lang", true); set(v) = sp.edit().putBoolean("wrong_lang", v).apply()
     var autoCap get() = b("auto_cap", true); set(v) = sp.edit().putBoolean("auto_cap", v).apply()
     var doubleSpacePeriod get() = b("double_space", true); set(v) = sp.edit().putBoolean("double_space", v).apply()
     var glide get() = b("glide", true); set(v) = sp.edit().putBoolean("glide", v).apply()
